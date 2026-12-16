@@ -154,3 +154,12 @@ h1,h2,h3,h4{letter-spacing:-.01em}
 @media(prefers-reduced-motion:reduce){.lp .tr{stroke-dashoffset:0}.scroll{transform:translateX(-50%)}}
 .card.rv.done,.cc.rv.done{transition:transform .3s,box-shadow .3s}.card.tl,.cc.tl,.card.rv.done.tl,.cc.rv.done.tl{transition:transform .15s,box-shadow .3s}
 .marq{scroll-margin-top:60px}
+/* cart rows: wrap on small screens so nothing overflows */
+.ci{flex-wrap:wrap}.ci h3{min-width:0;overflow-wrap:anywhere}
+@media(max-width:560px){
+.ci{display:grid;grid-template-columns:80px 1fr;gap:10px 14px}
+.ci h3{grid-column:2;align-self:center;font-size:16px}
+.ci .q{grid-column:1/-1;justify-self:start}
+.ci .chip{grid-column:1/-1;justify-self:start;margin-top:-4px}
+}
+html,body{max-width:100%;overflow-x:hidden}
