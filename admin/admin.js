@@ -8,7 +8,10 @@ const dt = s => s ? new Date(s.length === 10 ? s + 'T00:00' : s).toLocaleDateStr
 const src = u => /^https?:|^\//.test(u) ? u : '/' + u;
 const ST = { new: 'New', in_progress: 'In progress', paid: 'Paid', cancelled: 'Cancelled' };
 const waNum = p => { let d = String(p).replace(/\D/g, ''); if (d.startsWith('0')) d = '254' + d.slice(1); else if (d.length === 9) d = '254' + d; return d; };
-let toastT; const toast = (m, bad) => { const t = $('#toast'); t.textContent = m; t.className = 'on' + (bad ? ' bad' : ''); clearTimeout(toastT); toastT = setTimeout(() => t.className = '', bad ? 5000 : 2400); };
+function burst(e = ['🎉', '✨', '💚', '🩺', '✅']) { if (matchMedia('(prefers-reduced-motion:reduce)').matches) return; for (let i = 0; i < 18; i++) { const x = document.createElement('span'); x.className = 'bst'; x.textContent = e[i % e.length]; x.style.left = (38 + Math.random() * 24) + 'vw'; x.style.top = '58vh'; x.style.setProperty('--dx', (Math.random() * 260 - 130) + 'px'); x.style.setProperty('--dy', -(120 + Math.random() * 240) + 'px'); document.body.appendChild(x); setTimeout(() => x.remove(), 1300); } }
+function addEyes() { $$('input[type=password]:not([data-eye])').forEach(i => { i.dataset.eye = 1; const w = document.createElement('span'); w.className = 'pw'; i.parentNode.insertBefore(w, i); w.appendChild(i); const b = document.createElement('button'); b.type = 'button'; b.className = 'eye'; b.textContent = '👁️'; b.setAttribute('aria-label', 'Show password'); b.onclick = () => { const on = i.type === 'password'; i.type = on ? 'text' : 'password'; b.textContent = on ? '🙈' : '👁️'; b.setAttribute('aria-label', on ? 'Hide password' : 'Show password'); }; w.appendChild(b); }); }
+new MutationObserver(addEyes).observe(document.documentElement, { childList: true, subtree: true });
+let toastT; const toast = (m, bad) => { const t = $('#toast'); t.textContent = (bad ? '⚠️ ' : '✅ ') + m; t.className = 'on' + (bad ? ' bad' : ''); clearTimeout(toastT); toastT = setTimeout(() => t.className = '', bad ? 5000 : 2400); };
 async function api(p, o = {}) {
   const r = await fetch('/api' + p, { method: o.method || (o.body ? 'POST' : 'GET'), headers: { 'Content-Type': 'application/json', ...(S.token ? { Authorization: 'Bearer ' + S.token } : {}) }, body: o.body ? JSON.stringify(o.body) : undefined });
   let d; try { d = await r.json(); } catch { d = {}; }
@@ -35,7 +38,7 @@ function authView(mode, note, kind) {
   }[mode];
   const btn = { login: 'Sign in', signup: 'Create account', forgot: 'Send code', reset: 'Set new password' }[mode];
   const links = { login: `<a class="lnk" href="#" data-m="forgot">Forgot password?</a>${S.signup ? '<a class="lnk" href="#" data-m="signup">Create an admin account</a>' : ''}`, signup: S.hasAdmin ? '<a class="lnk" href="#" data-m="login">Back to sign in</a>' : '', forgot: '<a class="lnk" href="#" data-m="login">Back to sign in</a>', reset: '<a class="lnk" href="#" data-m="forgot">Send a new code</a><a class="lnk" href="#" data-m="login">Back to sign in</a>' }[mode];
-  $('#app').innerHTML = `<div class="auth"><div class="box"><div class="brand"><img src="/media/logo-round.png" alt=""><div><b>NexGen</b><small>MEDICAL SUPPLIES LIMITED</small></div></div><h1>${L[0]}</h1><p class="mu sm" style="margin:0 0 14px">${L[1]}</p><div id="am">${note ? `<div class="msg ${kind || ''}">${esc(note)}</div>` : ''}${!S.mail && mode !== 'login' && mode !== 'signup' ? '<div class="msg">Email is not connected yet, so the code cannot be emailed. Add the RESEND_API_KEY secret in Cloudflare first (see SETUP-CLOUDFLARE.md).</div>' : ''}</div><form id="af">${fields}<button class="btn" style="width:100%">${btn}</button></form>${links}</div></div>`;
+  $('#app').innerHTML = `<div class="auth"><div class="box"><div class="brand"><img src="/media/logo-round.png" alt=""><div><b>NexGen</b><small>MEDICAL SUPPLIES LIMITED</small></div></div><h1>${L[0]}</h1><p class="mu sm" style="margin:0 0 14px">${L[1]}</p><div id="am">${note ? `<div class="msg ${kind || ''}">${esc(note)}</div>` : ''}${!S.mail && mode !== 'login' && mode !== 'signup' ? '<div class="msg">Email is not switched on yet, so the code cannot be emailed. Please contact your website administrator.</div>' : ''}</div><form id="af">${fields}<button class="btn" style="width:100%">${btn}</button></form>${links}</div></div>`;
   $('#af').onsubmit = async e => {
     e.preventDefault(); const f = Object.fromEntries(new FormData(e.target)), b = e.target.querySelector('button'), say = (m, k) => $('#am').innerHTML = `<div class="msg ${k || ''}">${esc(m)}</div>`;
     if (f.confirm !== undefined && f.confirm !== f.password) return say('The two passwords do not match.', 'bad');
@@ -43,21 +46,21 @@ function authView(mode, note, kind) {
     try {
       if (mode === 'forgot') { await api('/auth/forgot', { body: f }); S.rs = f.email; return authView('reset', 'If that email belongs to an admin, a code has been sent. It expires in 15 minutes.', 'ok'); }
       const r = await api('/auth/' + (mode === 'reset' ? 'reset' : mode), { body: f }); setAuth(r.token, r.email); S.rs = '';
-      if (mode === 'reset') toast('Password changed. You are signed in.'); await enter();
+      if (mode === 'reset') toast('Password changed. You are signed in.'); await enter(); burst(['👋', '✨', '🩺', '💚']);
     } catch (x) { say(x.message, 'bad'); b.disabled = false; }
   };
   $$('[data-m]').forEach(a => a.onclick = e => { e.preventDefault(); authView(a.dataset.m); });
 }
 
 /* ---------------- shell & router ---------------- */
-const NAV = [['#/', 'Dashboard', '📊'], ['#/quotations', 'Quotations', '📝'], ['#/invoices', 'Invoices', '🧾'], ['#/products', 'Products', '📦'], ['#/customers', 'Customers', '👥'], ['#/emails', 'Email log', '✉️'], ['#/settings', 'Settings', '⚙️']];
+const NAV = [['#/', 'Dashboard', '📊'], ['#/quotations', 'Quotations', '📝'], ['#/invoices', 'Invoices', '🧾'], ['#/products', 'Products', '📦'], ['#/inventory', 'Inventory', '🏷️'], ['#/customers', 'Customers', '👥'], ['#/emails', 'Email log', '✉️'], ['#/settings', 'Settings', '⚙️']];
 function shell() {
   $('#app').innerHTML = `<div class="top"><button class="burger" id="bg" aria-label="Menu">☰</button><div class="brand"><img src="/media/logo-round.png" alt=""><div><b>NexGen</b><small>ADMIN MANAGEMENT SYSTEM</small></div></div><span class="sp"></span><span class="who">${esc(S.email)}</span><button class="btn s o" id="lo">Sign out</button></div><div class="shell"><nav class="side" id="sd">${NAV.map(n => `<a href="${n[0]}" data-n="${n[0]}">${n[2]} ${n[1]}</a>`).join('')}<a href="/" target="_blank" rel="noopener" style="margin-top:14px;color:var(--mu)">🌐 View website</a></nav><main id="mn"></main></div><div class="scrim hide" id="sc"></div>`;
   const side = (on) => { $('#sd').classList.toggle('on', on); $('#sc').classList.toggle('hide', !on); };
   $('#bg').onclick = () => side(!$('#sd').classList.contains('on')); $('#sc').onclick = () => side(false); $('#sd').onclick = e => { if (e.target.closest('a')) side(false); };
   $('#lo').onclick = () => signOut();
 }
-const routes = [[/^#\/?$/, dash], [/^#\/quotations$/, quotes], [/^#\/quotations\/(\d+)$/, quote], [/^#\/invoices$/, invoices], [/^#\/products$/, products], [/^#\/products\/([\w-]+)$/, product], [/^#\/customers$/, customers], [/^#\/emails$/, emails], [/^#\/settings$/, settings]];
+const routes = [[/^#\/?$/, dash], [/^#\/quotations$/, quotes], [/^#\/quotations\/(\d+)$/, quote], [/^#\/invoices$/, invoices], [/^#\/products$/, products], [/^#\/products\/([\w-]+)$/, product], [/^#\/inventory$/, inventory], [/^#\/customers$/, customers], [/^#\/emails$/, emails], [/^#\/settings$/, settings]];
 async function route() {
   if (!S.token || !$('#mn')) return; const h = location.hash || '#/', mn = $('#mn');
   for (const [re, fn] of routes) {
@@ -71,7 +74,8 @@ async function route() {
 addEventListener('hashchange', route);
 document.addEventListener('click', e => { const g = e.target.closest('[data-go]'); if (g && !e.target.closest('a,button')) location.hash = g.dataset.go; });
 async function enter() { const s = await api('/admin/settings'); S.cur = s.settings.currency; S.set = s; shell(); if (!location.hash) location.hash = '#/'; route(); }
-const head = (t, extra = '') => `<div class="ph"><h1>${t}</h1><span class="sp"></span>${extra}</div>`;
+const EMO = { Dashboard: '📊', Quotations: '📝', Invoices: '🧾', Products: '📦', Inventory: '🏷️', Customers: '👥', 'Email log': '✉️', Settings: '⚙️' };
+const head = (t, extra = '') => `<div class="ph"><h1>${EMO[t] ? EMO[t] + ' ' : ''}${t}</h1><span class="sp"></span>${extra}</div>`;
 
 /* ---------------- dashboard ---------------- */
 async function dash() {
@@ -149,7 +153,7 @@ async function payModal() {
     e.target.disabled = true;
     try {
       const r = await api(`/admin/quotations/${Q.id}/pay`, { body: { method: m.$('#pm').value, ref: m.$('#pr').value, date: m.$('#pd').value, send: m.$('#ps').checked } });
-      m.close(); const ml = r.mail;
+      m.close(); const ml = r.mail; burst();
       if (ml.skipped) toast(`Invoice ${r.invoice.no} created (not emailed)`); else if (ml.ok && ml.dev) toast(`Invoice ${r.invoice.no} created. Test mode: email logged, not sent.`); else if (ml.ok) toast(`Invoice ${r.invoice.no} emailed to ${email}`); else toast(`Invoice ${r.invoice.no} created but email failed: ${ml.error}`, 1);
       route();
     } catch (x) { toast(x.message, 1); e.target.disabled = false; }
@@ -162,18 +166,48 @@ async function invoices() {
   $('#mn').innerHTML = head('Invoices') + `<div class="card">${d.invoices.map(i => `<div class="li" data-inv="${i.id}"><div class="main"><b>${esc(i.no)} · ${esc(i.name)}</b><span class="mu sm">${dt(i.pay_date)} · ${esc(i.method)}${i.org ? ' · ' + esc(i.org) : ''}</span></div><div class="end"><b>${f0(i.total)}</b><span class="chip ${i.sent_at ? 'sent' : 'failed'}">${i.sent_at ? 'Emailed' : 'Not emailed'}</span></div></div>`).join('') || '<div class="empty">No invoices yet. They are created when you mark a quotation as paid.</div>'}</div>`;
   $('#mn').onclick = async e => {
     const r = e.target.closest('[data-inv]'); if (!r) return; const row = d.invoices.find(x => x.id == r.dataset.inv), h = await api(`/admin/invoices/${row.id}/html`).catch(x => toast(x.message, 1)); if (!h) return;
-    const m = modal(`<div class="row" style="margin-bottom:10px"><h2>${esc(row.no)}</h2><span class="sp"></span><button class="btn s o" id="ip">Print / PDF</button><button class="btn s g" id="ir">Email to customer</button><button class="btn s o" data-close>Close</button></div><iframe id="if" title="Invoice"></iframe>`, true);
+    const m = modal(`<div class="row" style="margin-bottom:10px"><h2>${esc(row.no)}</h2><span class="sp"></span><button class="btn s o" id="ip">🖨️ Print / PDF</button><button class="btn s g" id="ir">✉️ Email</button><button class="btn s wa" id="iw">🟢 WhatsApp</button><button class="btn s o" data-close>Close</button></div><iframe id="if" title="Invoice"></iframe>`, true);
     m.$('#if').srcdoc = h.html; m.$('#ip').onclick = () => { const w = m.$('#if').contentWindow; w.focus(); w.print(); };
+    m.$('#iw').onclick = () => { const to = prompt('WhatsApp number to send the invoice to:', row.phone || ''); if (!to) return; const n = waNum(to); if (n.length < 9) return toast('That number does not look right.', 1); const msg = `Hello ${row.name}, thank you for your payment. 🙏\nYour invoice ${row.no} (${fmt(row.total)}) is ready.\nDownload it here: ${h.link}\n\n${S.set.settings.company}`; window.open(`https://wa.me/${n}?text=${encodeURIComponent(msg)}`, '_blank'); };
     m.$('#ir').onclick = async () => { const to = prompt('Send invoice to this email:', row.email); if (!to) return; try { const x = await api(`/admin/invoices/${row.id}/resend`, { body: { email: to } }); x.mail.ok ? toast(x.mail.dev ? 'Test mode: logged, not sent' : 'Invoice emailed to ' + to) : toast('Email failed: ' + x.mail.error, 1); } catch (er) { toast(er.message, 1); } };
   };
 }
 
 /* ---------------- products ---------------- */
 async function products() {
-  const d = await api('/admin/products'); S.prods = d.products; S.cats = d.categories; let q = '', c = '';
-  $('#mn').innerHTML = head('Products', '<a class="btn" href="#/products/new">+ Add product</a>') + `<div class="row" style="margin-bottom:14px"><input id="ps" placeholder="Search products…" style="flex:2;min-width:160px"><select id="pc" style="flex:1;min-width:140px"><option value="">All categories</option>${S.cats.map(x => `<option>${esc(x)}</option>`).join('')}</select></div><p class="sm mu" id="pn"></p><div class="pg" id="pg"></div>`;
-  const draw = () => { const l = S.prods.filter(p => (!c || p.category === c) && (!q || (p.name + p.category).toLowerCase().includes(q))); $('#pn').textContent = l.length + ' product' + (l.length === 1 ? '' : 's'); $('#pg').innerHTML = l.map(p => `<div class="pc" data-go="#/products/${p.id}" style="cursor:pointer"><div class="im" style="${p.images[0] ? `background-image:url('${esc(src(p.images[0]))}')` : ''}">${p.images[0] ? '' : 'No photo yet'}</div><div class="bd"><b>${esc(p.name)}</b><span class="mu sm">${esc(p.category)}</span><span><b style="color:var(--green)">${p.price ? f0(p.price).replace(S.cur, 'KSh') : '<span class="mu">No price</span>'}</b></span><span><span class="chip ${p.published ? 'live' : 'hidden'}">${p.published ? 'Live' : 'Hidden'}</span> <span class="chip">${p.images.length} photo${p.images.length === 1 ? '' : 's'}</span></span></div></div>`).join('') || '<div class="empty">No products match.</div>'; };
-  $('#mn').oninput = e => { if (e.target.id === 'ps') { q = e.target.value.toLowerCase(); draw(); } }; $('#mn').onchange = e => { if (e.target.id === 'pc') { c = e.target.value; draw(); } }; draw();
+  const d = await api('/admin/products'); S.prods = d.products; S.cats = d.categories; let q = '', c = '', f = '', so = 'name';
+  const ph = p => p.images.length > 0, pr = p => p.price > 0;
+  const FL = [['', 'All products', () => true], ['nophoto', '📷 No photo', p => !ph(p)], ['noprice', '💰 No price', p => !pr(p)], ['photo_noprice', '🖼️ Has photo, no price', p => ph(p) && !pr(p)], ['price_nophoto', '🏷️ Has price, no photo', p => pr(p) && !ph(p)], ['none', '⚠️ No photo and no price', p => !ph(p) && !pr(p)], ['complete', '✅ Has photo and price', p => ph(p) && pr(p)], ['nodesc', '📝 No description', p => !(p.description || p.summary || '').trim()], ['hidden', '🙈 Hidden from website', p => !p.published], ['live', '🌐 Live on website', p => !!p.published], ['out', '❌ Out of stock', p => p.stock === 'out_of_stock'], ['order', '🚚 On order', p => p.stock === 'on_order']];
+  const SO = [['name', 'Sort: A to Z'], ['name_d', 'Sort: Z to A'], ['price_a', 'Sort: price low to high'], ['price_d', 'Sort: price high to low'], ['new', 'Sort: newest first'], ['photos', 'Sort: most photos first']];
+  const cmp = { name: (a, b) => a.name.localeCompare(b.name), name_d: (a, b) => b.name.localeCompare(a.name), price_a: (a, b) => (a.price > 0 ? a.price : 1e12) - (b.price > 0 ? b.price : 1e12), price_d: (a, b) => (b.price || 0) - (a.price || 0), new: (a, b) => String(b.created || '').localeCompare(String(a.created || '')), photos: (a, b) => b.images.length - a.images.length };
+  $('#mn').innerHTML = head('Products', '<a class="btn" href="#/products/new">➕ Add product</a>') + `<div class="row" style="margin-bottom:10px"><input id="ps" placeholder="🔍 Search products…" style="flex:2;min-width:160px"><select id="pc" style="flex:1;min-width:140px"><option value="">All categories</option>${S.cats.map(x => `<option>${esc(x)}</option>`).join('')}</select></div><div class="row" style="margin-bottom:14px"><select id="pf" style="flex:1;min-width:170px">${FL.map(([k, l, fn]) => `<option value="${k}">${l} (${S.prods.filter(fn).length})</option>`).join('')}</select><select id="po" style="flex:1;min-width:160px">${SO.map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></div><p class="sm mu" id="pn"></p><div class="pg" id="pg"></div>`;
+  const draw = () => { const fn = FL.find(x => x[0] === f)[2], l = S.prods.filter(p => (!c || p.category === c) && (!q || (p.name + p.category).toLowerCase().includes(q)) && fn(p)).sort(cmp[so]); $('#pn').textContent = l.length + ' product' + (l.length === 1 ? '' : 's'); $('#pg').innerHTML = l.map(p => `<div class="pc" data-go="#/products/${p.id}" style="cursor:pointer"><div class="im" style="${p.images[0] ? `background-image:url('${esc(src(p.images[0]))}')` : ''}">${p.images[0] ? '' : '📷 No photo yet'}</div><div class="bd"><b>${esc(p.name)}</b><span class="mu sm">${esc(p.category)}</span><span><b style="color:var(--green)">${p.price ? f0(p.price).replace(S.cur, 'KSh') : '<span class="mu">No price</span>'}</b></span><span><span class="chip ${p.published ? 'live' : 'hidden'}">${p.published ? 'Live' : 'Hidden'}</span> <span class="chip">${p.images.length} photo${p.images.length === 1 ? '' : 's'}</span>${p.stock === 'out_of_stock' ? ' <span class="chip failed">Out of stock</span>' : ''}</span></div></div>`).join('') || '<div class="empty">No products match.</div>'; };
+  $('#mn').oninput = e => { if (e.target.id === 'ps') { q = e.target.value.toLowerCase(); draw(); } };
+  $('#mn').onchange = e => { const t = e.target; if (t.id === 'pc') c = t.value; else if (t.id === 'pf') f = t.value; else if (t.id === 'po') so = t.value; else return; draw(); }; draw();
+}
+
+/* ---------------- inventory ---------------- */
+async function inventory() {
+  const d = await api('/admin/inventory'); let L = d.items, q = '', f = '';
+  const st = i => !i.tracked ? 'untracked' : i.qty <= 0 ? 'out' : i.qty <= i.low ? 'low' : 'ok', LB = { ok: 'In stock', low: 'Low stock', out: 'Out of stock', untracked: 'Not tracked' };
+  const FL = [['', 'All'], ['low', '⚠️ Low stock'], ['out', '❌ Out of stock'], ['ok', '✅ In stock'], ['untracked', '➖ Not tracked yet']];
+  const cnt = k => L.filter(i => st(i) === k).length;
+  const draw = () => { const l = L.filter(i => (!f || st(i) === f) && (!q || (i.name + i.category).toLowerCase().includes(q)));
+    $('#iv').innerHTML = `<div class="grid" style="margin-bottom:16px"><div class="card stat"><span>✅ In stock</span><b>${cnt('ok')}</b></div><div class="card stat"><span>⚠️ Low stock</span><b>${cnt('low')}</b></div><div class="card stat"><span>❌ Out of stock</span><b>${cnt('out')}</b></div><div class="card stat"><span>➖ Not tracked</span><b>${cnt('untracked')}</b></div></div><p class="sm mu">${l.length} product${l.length === 1 ? '' : 's'}</p><div class="card">${l.map(i => `<div class="li iv" style="cursor:default"><div class="th" style="${i.img ? `background-image:url('${esc(src(i.img))}')` : ''}">${i.img ? '' : '📦'}</div><div class="main"><b>${esc(i.name)}</b><span class="mu sm">${esc(i.category)}${i.tracked ? ' · alert at ' + i.low : ''}</span></div><div class="end"><span class="qty ${st(i)}">${i.tracked ? i.qty : '—'}</span><span class="chip ${st(i)}">${LB[st(i)]}</span><div class="row" style="gap:6px;justify-content:flex-end;margin-top:6px">${i.tracked ? `<button class="btn s o" data-d="${i.id}:-1">−1</button><button class="btn s o" data-d="${i.id}:1">+1</button>` : ''}<button class="btn s" data-e="${i.id}">${i.tracked ? '✏️ Update' : '▶️ Start tracking'}</button></div></div></div>`).join('') || '<div class="empty">Nothing matches.</div>'}</div>`; };
+  $('#mn').innerHTML = head('Inventory') + `<p class="mu sm" style="margin:-6px 0 12px">Count what you hold in stock. Quantities drop automatically when a quotation is marked as paid, and products at 0 show as out of stock on the website.</p><div class="row" style="margin-bottom:14px"><input id="is" placeholder="🔍 Search products…" style="flex:2;min-width:160px"><select id="if2" style="flex:1;min-width:150px">${FL.map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></div><div id="iv"></div>`;
+  const save = async (id, body) => { const r = await api('/admin/inventory/' + id, { body }), it = L.find(x => x.id === id); Object.assign(it, { tracked: true, qty: r.qty, low: r.low }); draw(); S.prods = null; };
+  $('#mn').oninput = e => { if (e.target.id === 'is') { q = e.target.value.toLowerCase(); draw(); } };
+  $('#mn').onchange = e => { if (e.target.id === 'if2') { f = e.target.value; draw(); } };
+  $('#mn').onclick = async e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.d) { const [id, dl] = b.dataset.d.split(':'); try { await save(id, { delta: +dl, note: dl > 0 ? 'Added 1' : 'Removed 1' }); } catch (x) { toast(x.message, 1); } return; }
+    if (b.dataset.e) { const it = L.find(x => x.id === b.dataset.e);
+      const m = modal(`<h2>🏷️ ${esc(it.name)}</h2><div class="grid2" style="margin-top:12px"><label class="f">Quantity in stock<input id="v_q" type="number" min="0" inputmode="numeric" value="${it.qty}"></label><label class="f">Warn me when it falls to<input id="v_l" type="number" min="0" inputmode="numeric" value="${it.low}"></label></div><label class="f">Note (optional, e.g. New delivery)<input id="v_n" maxlength="120"></label><div class="row"><button class="btn" id="v_s">💾 Save</button><button class="btn o" data-close>Cancel</button></div><h3 style="margin:18px 0 6px">History</h3><div id="v_h" class="sm mu">Loading…</div>`);
+      api(`/admin/inventory/${it.id}/log`).then(r => m.$('#v_h').innerHTML = r.log.length ? r.log.map(g => `<div class="row" style="padding:4px 0;border-bottom:1px solid var(--ln)"><span>${dt(g.created)}</span><span class="sp">${esc(g.note || '')}</span><b style="color:${g.delta < 0 ? 'var(--red)' : 'var(--green)'}">${g.delta > 0 ? '+' : ''}${g.delta}</b><span>= ${g.qty}</span></div>`).join('') : 'No changes recorded yet.').catch(() => m.$('#v_h').textContent = '');
+      m.$('#v_s').onclick = async () => { try { await save(it.id, { qty: m.$('#v_q').value, low: m.$('#v_l').value, note: m.$('#v_n').value }); m.close(); toast('Stock updated'); } catch (x) { toast(x.message, 1); } };
+    }
+  };
+  draw();
 }
 function shrink(file, max = 1600) {
   return new Promise((ok, no) => { const u = URL.createObjectURL(file), i = new Image(); i.onload = () => { const k = Math.min(1, max / Math.max(i.width, i.height)), cv = document.createElement('canvas'); cv.width = Math.round(i.width * k); cv.height = Math.round(i.height * k); const x = cv.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, cv.width, cv.height); x.drawImage(i, 0, 0, cv.width, cv.height); URL.revokeObjectURL(u); ok(cv.toDataURL('image/jpeg', .85)); }; i.onerror = () => no(new Error('That file is not a usable image.')); i.src = u; });
@@ -209,13 +243,14 @@ async function product(id) {
 }
 
 /* ---------------- customers, emails ---------------- */
+const acts = c => { const n = waNum(c.phone || ''), ok = n.length >= 9; return `<div class="acts">${ok ? `<a class="ab" href="tel:+${n}">📞 Call</a><a class="ab" href="sms:+${n}">💬 SMS</a><a class="ab wa" target="_blank" rel="noopener" href="https://wa.me/${n}">🟢 WhatsApp</a>` : ''}${c.email ? `<a class="ab" href="mailto:${esc(c.email)}">✉️ Email</a>` : ''}</div>`; };
 async function customers() {
   const d = await api('/admin/customers'); S.cur = d.currency;
-  $('#mn').innerHTML = head('Customers') + `<div class="card">${d.customers.map(c => `<div class="li" style="cursor:default"><div class="main"><b>${esc(c.name)}${c.org ? ' · ' + esc(c.org) : ''}</b><span class="mu sm">${esc(c.email)} · ${esc(c.phone)}</span></div><div class="end"><b>${f0(c.paid)}</b><div class="sm mu">${c.quotes} request${c.quotes === 1 ? '' : 's'}</div></div></div>`).join('') || '<div class="empty">Customers appear here after their first quotation request.</div>'}</div>`;
+  $('#mn').innerHTML = head('Customers') + `<div class="card">${d.customers.map(c => `<div class="li" style="cursor:default"><div class="main"><b>${esc(c.name)}${c.org ? ' · ' + esc(c.org) : ''}</b><span class="mu sm">${esc(c.email)} · ${esc(c.phone)}</span>${acts(c)}</div><div class="end"><b>${f0(c.paid)}</b><div class="sm mu">${c.quotes} request${c.quotes === 1 ? '' : 's'}</div></div></div>`).join('') || '<div class="empty">Customers appear here after their first quotation request.</div>'}</div>`;
 }
 async function emails() {
   const d = await api('/admin/emails');
-  $('#mn').innerHTML = head('Email log') + (S.set.mail.configured ? '' : '<div class="msg">Test mode: no Resend API key is set, so emails are recorded here but not delivered.</div>') + `<div class="card">${d.emails.map(m => `<div class="li" data-em="${m.id}"><div class="main"><b>${esc(m.subject)}</b><span class="mu sm">To ${esc(m.to_addr)} · ${dt(m.created)}${m.error ? ' · ' + esc(m.error) : ''}</span></div><div class="end"><span class="chip ${m.status}">${m.status === 'dev' ? 'Test' : m.status}</span></div></div>`).join('') || '<div class="empty">No emails yet.</div>'}</div>`;
+  $('#mn').innerHTML = head('Email log') + (S.set.mail.configured ? '' : '<div class="msg">Email sending is switched off, so messages are recorded here but not delivered.</div>') + `<div class="card">${d.emails.map(m => `<div class="li" data-em="${m.id}"><div class="main"><b>${esc(m.subject)}</b><span class="mu sm">To ${esc(m.to_addr)} · ${dt(m.created)}${m.error ? ' · ' + esc(m.error) : ''}</span></div><div class="end"><span class="chip ${m.status}">${m.status === 'dev' ? 'Test' : m.status}</span></div></div>`).join('') || '<div class="empty">No emails yet.</div>'}</div>`;
   $('#mn').onclick = async e => { const r = e.target.closest('[data-em]'); if (!r) return; const h = await api('/admin/emails/' + r.dataset.em); const m = modal('<div class="row" style="margin-bottom:10px"><h2>Email preview</h2><span class="sp"></span><button class="btn s o" data-close>Close</button></div><iframe id="if" title="Email"></iframe>', true); m.$('#if').srcdoc = h.html.replace('cid:nexgen-logo', '/media/logo-round.png'); };
 }
 
@@ -224,7 +259,7 @@ const SF = [['company', 'Company name'], ['address', 'Address'], ['phone', 'Phon
 async function settings() {
   const d = await api('/admin/settings'); S.set = d; const s = d.settings;
   $('#mn').innerHTML = head('Settings') + `<div class="card"><h2 style="margin-bottom:12px">Business &amp; invoice details</h2><div class="grid2">${SF.map(([k, l]) => `<label class="f">${l}<input data-k="${k}" value="${esc(s[k])}"></label>`).join('')}</div><label class="f">Payment details on invoices (M-Pesa Paybill / bank account)<textarea data-k="payment_info" rows="3">${esc(s.payment_info)}</textarea></label><label class="f">Closing note on invoices<textarea data-k="invoice_note" rows="2">${esc(s.invoice_note)}</textarea></label><button class="btn" id="ss">Save settings</button></div>
-<div class="card"><h2 style="margin-bottom:8px">Email delivery</h2>${d.mail.configured ? `<div class="msg ok">Resend is connected. Emails are sent from <b>${esc(d.mail.from)}</b>.</div>` : '<div class="msg">Test mode: <b>RESEND_API_KEY</b> is not set, so emails are recorded in the Email log but not delivered. In Cloudflare open the Worker, then Settings, Variables and Secrets, and add a secret named RESEND_API_KEY with your Resend key. Make sure your domain is verified in Resend first.</div>'}</div>
+<div class="card"><h2 style="margin-bottom:8px">Email delivery</h2>${d.mail.configured ? `<div class="msg ok">✅ Email is connected. Emails are sent from <b>${esc(d.mail.from)}</b>.</div>` : '<div class="msg">Email sending is switched off, so messages are only recorded in the Email log and not delivered. Please contact your website administrator.</div>'}</div>
 <div class="card"><h2 style="margin-bottom:8px">Administrators</h2>${d.team.map(a => `<div class="li" style="cursor:default"><div class="main"><b>${esc(a.email)}</b><span class="mu sm">Added ${dt(a.created)}</span></div>${a.email === S.email ? '<span class="chip">You</span>' : `<button class="btn s d" data-rt="${a.id}">Remove</button>`}</div>`).join('')}<h3 style="margin:16px 0 8px">Add an administrator</h3><div class="grid2"><label class="f">Email<input id="t_e" type="email"></label><label class="f">Temporary password (min 8)<input id="t_p" type="password" minlength="8" autocomplete="new-password"></label></div><button class="btn o" id="ta">Add administrator</button></div>
 <div class="card"><h2 style="margin-bottom:12px">Change my password</h2><div class="grid2"><label class="f">Current password<input id="w_c" type="password" autocomplete="current-password"></label><label class="f">New password (min 8)<input id="w_n" type="password" autocomplete="new-password"></label></div><button class="btn o" id="wp">Change password</button></div>`;
   $('#mn').onclick = async e => {
@@ -239,7 +274,7 @@ async function settings() {
 /* ---------------- start ---------------- */
 (async function init() {
   try { const st = await api('/auth/state', { quiet: true }); Object.assign(S, { hasAdmin: st.hasAdmin, signup: st.signup, mail: st.mail }); }
-  catch { $('#app').innerHTML = '<div class="auth"><div class="box"><h1>Cannot reach the server</h1><p class="mu">The Admin Management System could not be reached. Check your internet connection and refresh this page. If this keeps happening, check that the database is connected in Cloudflare.</p></div></div>'; return; }
+  catch { $('#app').innerHTML = '<div class="auth"><div class="box"><h1>Cannot reach the server</h1><p class="mu">The Admin Management System could not be reached. Check your internet connection and refresh this page. If this keeps happening, please contact your website administrator.</p></div></div>'; return; }
   if (S.token) { try { await enter(); return; } catch { S.token = ''; localStorage.removeItem('ngat'); } }
   authView(S.hasAdmin ? 'login' : 'signup');
 })();
