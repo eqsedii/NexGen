@@ -15,7 +15,7 @@
     // Only these emails may create the admin account (first sign-up). Separate several with commas.
     "ADMIN_EMAILS": "business@nexgenmedicalsuppliesltd.co.ke,nexgenmedicalsupplies@gmail.com",
     // Sender shown on emails. Works after you verify the domain in Resend.
-    "MAIL_FROM": "NexGen MEDICAL SUPPLIES LIMITED <business@nexgenmedicalsuppliesltd.co.ke>",
+    "MAIL_FROM": "NexGen MEDICAL SUPPLIES LIMITED <invoices@nexgenmedicalsuppliesltd.co.ke>",
     "PUBLIC_URL": "",
     "ALLOWED_ORIGINS": "",
     "ALLOW_SIGNUP": "false"
