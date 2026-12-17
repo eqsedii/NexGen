@@ -6,3 +6,6 @@ worker
 wrangler.jsonc
 node_modules
 *.md
+package.json
+package-lock.json
+_headers
