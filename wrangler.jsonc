@@ -7,13 +7,13 @@
   "assets": {
     "directory": "./",
     "binding": "ASSETS",
-    "run_worker_first": ["/api/*", "/uploads/*", "/worker/*", "/wrangler.jsonc", "/.assetsignore", "/*.md"]
+    "run_worker_first": ["/api/*", "/uploads/*", "/worker/*", "/wrangler.jsonc", "/.assetsignore", "/*.md", "/.wrangler/*"]
   },
   // The database is created automatically the first time Cloudflare deploys this project.
   "d1_databases": [{ "binding": "DB" }],
   "vars": {
     // Only these emails may create the admin account (first sign-up). Separate several with commas.
-    "ADMIN_EMAILS": "nexgenmedicalsuppliesltd@gmail.com,arphaxad98@gmail.com",
+    "ADMIN_EMAILS": "business@nexgenmedicalsuppliesltd.co.ke,nexgenmedicalsuppliesltd@gmail.com",
     // Sender shown on emails. Works after you verify the domain in Resend.
     "MAIL_FROM": "NexGen MEDICAL SUPPLIES LIMITED <invoices@nexgenmedicalsuppliesltd.co.ke>",
     "PUBLIC_URL": "",
