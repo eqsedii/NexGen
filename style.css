@@ -163,3 +163,7 @@ h1,h2,h3,h4{letter-spacing:-.01em}
 .ci .chip{grid-column:1/-1;justify-self:start;margin-top:-4px}
 }
 html,body{max-width:100%;overflow-x:hidden}
+
+.pr{font-weight:800;color:var(--navy,#081f5c);font-size:17px;margin:8px 0 12px}
+.lp{display:block;font-weight:600;font-size:13px;color:#2ea31b;margin-top:3px}
+.tot{display:flex;justify-content:space-between;gap:12px;align-items:center;margin-top:18px;padding:14px 18px;background:var(--bg,#f5f8fd);border-radius:14px;font-size:17px}.tot b{font-size:20px;color:#081f5c}

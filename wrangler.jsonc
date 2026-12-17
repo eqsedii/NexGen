@@ -1,0 +1,23 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // The Worker name must be exactly "nexgen" (use the same name when you create it in Cloudflare).
+  "name": "nexgen",
+  "main": "worker/index.js",
+  "compatibility_date": "2026-12-10",
+  "assets": {
+    "directory": "./",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*", "/uploads/*", "/worker/*", "/wrangler.jsonc", "/.assetsignore", "/*.md"]
+  },
+  // The database is created automatically the first time Cloudflare deploys this project.
+  "d1_databases": [{ "binding": "DB" }],
+  "vars": {
+    // Only these emails may create the admin account (first sign-up). Separate several with commas.
+    "ADMIN_EMAILS": "nexgenmedicalsuppliesltd@gmail.com",
+    // Sender shown on emails. Works after you verify the domain in Resend.
+    "MAIL_FROM": "NexGen MEDICAL SUPPLIES LIMITED <invoices@nexgenmedicalsuppliesltd.co.ke>",
+    "PUBLIC_URL": "",
+    "ALLOWED_ORIGINS": "",
+    "ALLOW_SIGNUP": "false"
+  }
+}

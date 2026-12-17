@@ -1,0 +1,8 @@
+User-agent: *
+Allow: /
+Disallow: /admin
+Disallow: /api/
+Disallow: /catalogue
+Disallow: /checkout
+
+Sitemap: https://nexgenmedicalsuppliesltd.co.ke/sitemap.xml
