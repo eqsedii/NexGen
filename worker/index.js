@@ -21,7 +21,10 @@ const SCHEMA = [
   'create table if not exists settings(k text primary key,v text)',
   'create table if not exists hits(k text,t integer)',
   'create index if not exists hits_k on hits(k,t)',
-  'create table if not exists files(id text primary key,type text,data text,created text)'
+  'create table if not exists files(id text primary key,type text,data text,created text)',
+  'create table if not exists inventory(pid text primary key,qty integer default 0,low integer default 5,updated text)',
+  'create table if not exists stock_log(id integer primary key,pid text,delta integer,qty integer,note text,created text)',
+  'create index if not exists stock_log_p on stock_log(pid,id)'
 ];
 let ready;
 const init = () => ready || (ready = (async () => {
@@ -32,8 +35,9 @@ const init = () => ready || (ready = (async () => {
   }
 })().catch(e => { ready = null; throw e; }));
 
-const DEF = { company: 'NexGen Medical Supplies Limited', address: 'Gaberone Plaza, 6th Floor, Room 6, Nairobi CBD', phone: '0798 696 156', email: 'nexgenmedicalsuppliesltd@gmail.com', currency: 'KES', vat_rate: '16', kra_pin: '', payment_info: '', invoice_note: 'Thank you for choosing NexGen Medical Supplies Limited. Advancing Healthcare Every Day.', notify_email: '' };
-const S = async () => { const o = { ...DEF }; for (const r of (await q('select k,v from settings'))) o[r.k] = r.v; return o; };
+const DEF = { company: 'NexGen Medical Supplies Limited', address: 'Gaberone Plaza, 6th Floor, Room 6, Nairobi CBD', phone: '0798 696 156', email: 'business@nexgenmedicalsuppliesltd.co.ke', currency: 'KES', vat_rate: '16', kra_pin: '', payment_info: '', invoice_note: 'Thank you for choosing NexGen Medical Supplies Limited. Advancing Healthcare Every Day.', notify_email: '' };
+const S = async () => { const o = { ...DEF }; for (const r of (await q('select k,v from settings'))) if (r.k !== 'inv_secret') o[r.k] = r.v; if (o.email === 'nexgenmedicalsuppliesltd@gmail.com') o.email = 'business@nexgenmedicalsuppliesltd.co.ke'; return o; };
+const SITE = () => (E.PUBLIC_URL || 'https://nexgenmedicalsuppliesltd.co.ke').replace(/\/$/, '');
 
 /* ---------- helpers ---------- */
 class HE extends Error { constructor(c, m) { super(m); this.c = c; } }
@@ -56,10 +60,10 @@ const normItems = a => (Array.isArray(a) ? a : []).slice(0, 60).map(i => ({ pid:
 const totals = (items, discount, rate) => { const sub = items.reduce((a, i) => a + i.qty * i.price, 0), d = Math.min(Math.max(+discount || 0, 0), sub), vat = r2((sub - d) * (+rate || 0) / 100); return { subtotal: r2(sub), discount: r2(d), vat, total: r2(sub - d + vat) }; };
 const slug = s => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'product';
 
-/* ---------- email (Resend) ---------- */
+/* ---------- email ---------- */
 function layout(inner, s) {
   return `<!doctype html><html><body style="margin:0;background:#eef2f8;font-family:Arial,Helvetica,sans-serif;color:#1b2540"><table width="100%" cellpadding="0" cellspacing="0" style="background:#eef2f8;padding:24px 10px"><tr><td align="center"><table width="620" cellpadding="0" cellspacing="0" style="max-width:620px;width:100%;background:#ffffff;border-radius:14px;overflow:hidden">
-<tr><td style="background:#081f5c;padding:20px 26px"><table cellpadding="0" cellspacing="0"><tr><td style="padding-right:14px"><img src="cid:nexgen-logo" width="60" height="60" alt="NexGen" style="display:block;border-radius:50%;background:#fff"></td><td><div style="font-size:24px;font-weight:800;color:#ffffff;letter-spacing:.5px;line-height:1.1">NexGen</div><div style="font-size:12px;font-weight:700;letter-spacing:2px;color:#8dff7a;margin-top:3px">MEDICAL SUPPLIES LIMITED</div></td></tr></table></td></tr>
+<tr><td style="background:#081f5c;padding:20px 26px"><table cellpadding="0" cellspacing="0"><tr><td style="padding-right:14px"><img src="${SITE()}/media/logo-email.png" width="60" height="60" alt="NexGen" style="display:block;border-radius:50%;background:#ffffff;border:0"></td><td><div style="font-size:24px;font-weight:800;color:#ffffff;letter-spacing:.5px;line-height:1.1">NexGen</div><div style="font-size:12px;font-weight:700;letter-spacing:2px;color:#8dff7a;margin-top:3px">MEDICAL SUPPLIES LIMITED</div></td></tr></table></td></tr>
 <tr><td style="height:4px;background:#2ea31b"></td></tr><tr><td style="padding:28px 26px;font-size:15px;line-height:1.6">${inner}</td></tr>
 <tr><td style="background:#f5f8fd;padding:18px 26px;font-size:12px;color:#5b6684;line-height:1.6"><b style="color:#081f5c">${esc(s.company)}</b><br>${esc(s.address)}<br>${esc(s.phone)} &middot; ${esc(s.email)}${s.kra_pin ? '<br>PIN: ' + esc(s.kra_pin) : ''}</td></tr></table></td></tr></table></body></html>`;
 }
@@ -68,9 +72,9 @@ async function sendMail({ to, subject, html, kind, logHtml }) {
   const set = async (st, er) => (await run('update emails set status=?,error=? where id=?', st, er || null, id));
   if (!KEY) { console.log(`[email:dev - no RESEND_API_KEY] to=${to} | ${subject}${kind === 'reset' ? ' | CODE ' + (html.match(/data-code="(\d+)"/) || [])[1] : ''}`); await set('dev'); return { ok: true, dev: true }; }
   try {
-    const r = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ from: FROM, to: [to], reply_to: (await S()).email, subject, html, attachments: (await logo()) ? [{ filename: 'nexgen-logo.png', content: await logo(), content_id: 'nexgen-logo' }] : undefined }) });
+    const r = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ from: FROM, to: [to], reply_to: (await S()).email, subject, html }) });
     const j = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(j.message || 'Resend error ' + r.status);
+    if (!r.ok) throw new Error(j.message || 'The email service could not send this message (' + r.status + ')');
     await set('sent'); return { ok: true };
   } catch (e) { await set('failed', e.message); return { ok: false, error: e.message }; }
 }
@@ -82,9 +86,11 @@ function invoiceHtml(v, s) {
 <table width="100%" cellpadding="0" cellspacing="0" style="background:#f5f8fd;border-radius:10px;margin-bottom:18px"><tr><td style="padding:14px 16px;font-size:13px;line-height:1.8"><b style="font-size:16px;color:#081f5c">INVOICE ${esc(v.no)}</b> <span style="background:#2ea31b;color:#fff;border-radius:99px;padding:2px 10px;font-size:11px;font-weight:700;margin-left:6px">PAID</span><br>Date: ${esc(v.pay_date)} &nbsp;|&nbsp; Method: ${esc(v.method)}${v.ref ? ' &nbsp;|&nbsp; Ref: ' + esc(v.ref) : ''}${v.qno ? '<br>Quotation: ' + esc(v.qno) : ''}<br>Billed to: <b>${esc(v.name)}</b>${v.org ? ', ' + esc(v.org) : ''}${v.location ? ' (' + esc(v.location) + ')' : ''}</td></tr></table>
 <table width="100%" cellpadding="0" cellspacing="0"><tr style="background:#081f5c;color:#fff;font-size:12px"><th align="left" style="padding:9px 8px">#</th><th align="left" style="padding:9px 8px">Item</th><th style="padding:9px 8px">Qty</th><th align="right" style="padding:9px 8px">Unit price</th><th align="right" style="padding:9px 8px">Amount</th></tr>${rows}
 ${tr('Subtotal', money(v.subtotal, c))}${v.discount > 0 ? tr('Discount', '- ' + money(v.discount, c)) : ''}${v.vat_rate > 0 ? tr('VAT (' + v.vat_rate + '%)', money(v.vat, c)) : ''}${tr('Total paid', money(v.total, c), 1)}</table>
-${s.payment_info ? `<p style="font-size:13px;color:#5b6684;margin:18px 0 0">${esc(s.payment_info).replace(/\n/g, '<br>')}</p>` : ''}<p style="margin:20px 0 0;color:#5b6684;font-size:14px">${esc(s.invoice_note)}</p>`, s);
+${s.payment_info ? `<p style="font-size:13px;color:#5b6684;margin:18px 0 0">${esc(s.payment_info).replace(/\n/g, '<br>')}</p>` : ''}<p style="margin:20px 0 0;color:#5b6684;font-size:14px">${esc(s.invoice_note)}</p>${v._link ? `<table cellpadding="0" cellspacing="0" style="margin:22px 0 0"><tr><td style="background:#2ea31b;border-radius:99px"><a href="${v._link}" style="display:inline-block;padding:12px 26px;color:#ffffff;font-weight:700;font-size:14px;text-decoration:none">&#11015; Download invoice (PDF)</a></td></tr></table><p style="font-size:12px;color:#5b6684;margin:8px 0 0">Open the link, then choose Download / Save as PDF.</p>` : ''}`, s);
 }
-const sendInvoice = async v => { const r = await sendMail({ to: v.email, subject: `Invoice ${v.no} - NexGen Medical Supplies Limited`, html: invoiceHtml(v, await S()), kind: 'invoice' }); if (r.ok) await run('update invoices set sent_at=? where id=?', now(), v.id); return r; };
+const invTok = async v => { let k = (await q1("select v from settings where k='inv_secret'")); if (!k) { k = { v: rnd(24) }; await run("insert or ignore into settings values('inv_secret',?)", k.v); k = await q1("select v from settings where k='inv_secret'"); } return (await sha('inv:' + v.id + ':' + v.no + ':' + k.v)).slice(0, 24); };
+const invLink = async (v, base) => `${base}/api/invoice/${v.id}/${await invTok(v)}`;
+const sendInvoice = async v => { v._link = await invLink(v, SITE()); const r = await sendMail({ to: v.email, subject: `Invoice ${v.no} - NexGen Medical Supplies Limited`, html: invoiceHtml(v, await S()), kind: 'invoice' }); if (r.ok) await run('update invoices set sent_at=? where id=?', now(), v.id); return r; };
 
 
 /* ---------- routes ---------- */
@@ -98,6 +104,13 @@ const needPw = p => { if (typeof p !== 'string' || p.length < 8 || p.length > 20
 const cleanEmail = e => { e = cl(e, 120).toLowerCase(); if (!okEmail(e)) throw new HE(400, 'Enter a valid email address.'); return e; };
 
 R('GET', '/api/health', async () => ({ ok: true }));
+R('GET', '/api/invoice/:id/:tok', async c => {
+  const v = await q1('select * from invoices where id=?', c.params.id), nf = () => new Response('Invoice not found', { status: 404 });
+  if (!v || (await invTok(v)) !== c.params.tok) return nf();
+  const bar = '<div class="nobar" style="max-width:620px;margin:14px auto 0;text-align:center"><button onclick="window.print()" style="background:#2ea31b;color:#fff;border:0;border-radius:99px;padding:12px 26px;font:700 15px Arial;cursor:pointer">&#11015; Download / Save as PDF</button></div>';
+  const page = invoiceHtml(v, await S()).replace('<html><body', '<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Invoice ' + esc(v.no) + '</title><style>@media print{.nobar{display:none!important}body{background:#fff!important}}</style></head><body').replace('<table width="100%"', bar + '<table width="100%"');
+  return new Response(page, { headers: { ...HDR, 'Content-Type': 'text/html;charset=utf-8', 'Cache-Control': 'private,no-store', 'X-Robots-Tag': 'noindex' } });
+});
 R('GET', '/api/products', async c => ({ products: (await q('select * from products where published=1 order by name')).map(r => pubProd(r, origin(c.req))) }));
 R('POST', '/api/quotations', async c => {
   if ((await limited('q' + c.ip, 12, 3600e3))) throw new HE(429, 'Too many requests. Please try again later.');
@@ -203,13 +216,28 @@ R('POST', '/api/admin/quotations/:id/pay', async c => {
   const date = /^\d{4}-\d{2}-\d{2}$/.test(b.date || '') ? b.date : today(), method = cl(b.method, 40) || 'Cash', t = totals(items, r.discount, r.vat_rate), no = (await nextNo('INV', 'invoices'));
   const id = (await run('insert into invoices(no,qid,qno,created,pay_date,method,ref,name,email,phone,org,location,items,subtotal,discount,vat_rate,vat,total) values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)', no, r.id, r.no, now(), date, method, cl(b.ref, 80), r.name, r.email, r.phone, r.org, r.location, JSON.stringify(items), t.subtotal, t.discount, r.vat_rate, t.vat, t.total)).lastInsertRowid;
   (await run("update quotations set status='paid',invoice_id=? where id=?", id, r.id));
+  for (const i of items) if (i.pid) { const o = await q1('select qty from inventory where pid=?', i.pid); if (o) { const n = Math.max(0, o.qty - i.qty); await run('update inventory set qty=?,updated=? where pid=?', n, now(), i.pid); await run('insert into stock_log(pid,delta,qty,note,created) values(?,?,?,?,?)', i.pid, n - o.qty, n, 'Sold on ' + no, now()); if (!n) await run("update products set stock='out_of_stock' where id=?", i.pid); } }
   const inv = (await q1('select * from invoices where id=?', id)), mail = b.send === false ? { ok: false, skipped: true } : await sendInvoice(inv);
   return { invoice: { id, no, total: t.total }, mail };
 }, 1);
 
+/* admin: inventory */
+R('GET', '/api/admin/inventory', async () => ({ items: (await q('select p.id,p.name,p.category,p.price,p.published,p.images,i.qty,i.low,i.updated from products p left join inventory i on i.pid=p.id order by p.name')).map(r => ({ id: r.id, name: r.name, category: r.category, price: r.price, published: r.published, img: JSON.parse(r.images)[0] || '', tracked: r.qty != null, qty: r.qty ?? 0, low: r.low ?? 5, updated: r.updated })) }), 1);
+R('POST', '/api/admin/inventory/:id', async c => {
+  const p = await q1('select id from products where id=?', c.params.id); if (!p) throw new HE(404, 'Not found');
+  const o = await q1('select * from inventory where pid=?', p.id), b = c.body, cap = (n, m) => Math.max(0, Math.min(m, parseInt(n) || 0));
+  let qty = o ? o.qty : 0; if (b.qty !== undefined && b.qty !== '') qty = cap(b.qty, 1e6); else if (b.delta !== undefined) qty = cap(qty + (parseInt(b.delta) || 0), 1e6);
+  const low = b.low !== undefined && b.low !== '' ? cap(b.low, 1e5) : (o ? o.low : 5);
+  await run('insert or replace into inventory(pid,qty,low,updated) values(?,?,?,?)', p.id, qty, low, now());
+  if (!o || qty !== o.qty) await run('insert into stock_log(pid,delta,qty,note,created) values(?,?,?,?,?)', p.id, qty - (o ? o.qty : 0), qty, cl(b.note, 120), now());
+  await run('update products set stock=? where id=?', qty > 0 ? 'in_stock' : 'out_of_stock', p.id);
+  return { qty, low };
+}, 1);
+R('GET', '/api/admin/inventory/:id/log', async c => ({ log: await q('select delta,qty,note,created from stock_log where pid=? order by id desc limit 30', c.params.id) }), 1);
+
 /* admin: invoices, customers, emails */
-R('GET', '/api/admin/invoices', async () => ({ invoices: (await q('select id,no,qno,pay_date,method,name,org,email,total,sent_at,status from invoices order by id desc')), currency: (await S()).currency }), 1);
-R('GET', '/api/admin/invoices/:id/html', async c => { const v = (await q1('select * from invoices where id=?', c.params.id)); if (!v) throw new HE(404, 'Not found'); return { html: invoiceHtml(v, (await S())).replace('cid:nexgen-logo', origin(c.req) + '/media/logo-round.png') }; }, 1);
+R('GET', '/api/admin/invoices', async () => ({ invoices: (await q('select id,no,qno,pay_date,method,name,org,email,phone,total,sent_at,status from invoices order by id desc')), currency: (await S()).currency }), 1);
+R('GET', '/api/admin/invoices/:id/html', async c => { const v = (await q1('select * from invoices where id=?', c.params.id)); if (!v) throw new HE(404, 'Not found'); const link = await invLink(v, origin(c.req)); v._link = link; return { link, html: invoiceHtml(v, (await S())).replace('cid:nexgen-logo', origin(c.req) + '/media/logo-round.png') }; }, 1);
 R('POST', '/api/admin/invoices/:id/resend', async c => { const v = (await q1('select * from invoices where id=?', c.params.id)); if (!v) throw new HE(404, 'Not found'); if (c.body.email) { const e = cleanEmail(c.body.email); (await run('update invoices set email=? where id=?', e, v.id)); v.email = e; } return { mail: await sendInvoice(v) }; }, 1);
 R('GET', '/api/admin/customers', async () => { const m = new Map(); for (const r of (await q('select * from quotations order by id'))) { const k = (r.email || r.phone).toLowerCase(), o = m.get(k) || { name: '', org: '', email: '', phone: '', quotes: 0, paid: 0, last: '' }; Object.assign(o, { name: r.name, org: r.org || o.org, email: r.email, phone: r.phone, last: r.created }); o.quotes++; m.set(k, o); } for (const v of (await q('select email,total from invoices'))) { const o = m.get((v.email || '').toLowerCase()); if (o) o.paid += v.total; } return { customers: [...m.values()].sort((a, b) => b.last.localeCompare(a.last)), currency: (await S()).currency }; }, 1);
 R('GET', '/api/admin/emails', async () => ({ emails: (await q('select id,created,to_addr,subject,kind,status,error from emails order by id desc limit 200')) }), 1);
@@ -235,7 +263,7 @@ export default {
     if (o && (ORIGINS.includes('*') || ORIGINS.includes(o))) Object.assign(cors, { 'Access-Control-Allow-Origin': o, Vary: 'Origin', 'Access-Control-Allow-Headers': 'Content-Type, Authorization', 'Access-Control-Allow-Methods': 'GET,POST,PUT,DELETE,OPTIONS' });
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
     try {
-      if (!DB) throw new HE(503, 'The database is not connected yet. In Cloudflare open the Worker > Settings > Bindings and add a D1 database named DB (see SETUP-CLOUDFLARE.md).');
+      if (!DB) throw new HE(503, 'The system is not fully set up yet. Please contact your website administrator.');
       await init();
       if (p.startsWith('/uploads/')) {
         if (req.method !== 'GET') throw new HE(405, 'Method not allowed');
@@ -251,7 +279,7 @@ export default {
       if (hit.admin) { const t = (req.headers.get('authorization') || '').slice(7), s = t && await q1('select * from sessions where token=? and exp>?', await sha(t), Date.now()); admin = s && await q1('select * from admins where id=?', s.admin); if (!admin) throw new HE(401, 'Please sign in again.'); }
       let body = {};
       if (req.method !== 'GET' && req.method !== 'DELETE') { const txt = await req.text(); if (txt.length > (p.endsWith('/upload') ? 2.4e6 : 1e6)) throw new HE(413, 'Request too large'); if (txt) { try { body = JSON.parse(txt); } catch { throw new HE(400, 'Bad JSON'); } if (!body || typeof body !== 'object') body = {}; } }
-      return J(await hit.fn({ req, url, params, body, admin, ip, ctx }), 200, cors);
+      const out = await hit.fn({ req, url, params, body, admin, ip, ctx }); return out instanceof Response ? out : J(out, 200, cors);
     } catch (e) {
       const code = e instanceof HE ? e.c : 500; if (code === 500) console.error(e);
       return J({ error: code === 500 ? 'Something went wrong on the server.' : e.message }, code, cors);
