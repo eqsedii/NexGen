@@ -235,6 +235,20 @@ R('POST', '/api/admin/inventory/:id', async c => {
 }, 1);
 R('GET', '/api/admin/inventory/:id/log', async c => ({ log: await q('select delta,qty,note,created from stock_log where pid=? order by id desc limit 30', c.params.id) }), 1);
 
+/* admin: search across everything */
+R('GET', '/api/admin/search', async c => {
+  const t = cl(c.url.searchParams.get('q'), 60).toLowerCase(), out = { quotes: [], invoices: [], products: [], customers: [], emails: [] };
+  if (t.length < 2) return out;
+  const L = '%' + t.replace(/[\\%_]/g, m => '\\' + m) + '%', E_ = " escape '\\'", co = x => `lower(coalesce(${x},''))`;
+  const qm = `(${['no', 'name', 'org', 'phone', 'email', 'location', 'items', 'notes'].map(co).join("||' '||")}) like ?${E_}`;
+  out.quotes = await q(`select id,no,name,org,status,created from quotations where ${qm} order by id desc limit 8`, L);
+  out.invoices = await q(`select id,no,name,org,total,pay_date from invoices where (${['no', 'qno', 'name', 'org', 'email', 'phone', 'ref', 'method'].map(co).join("||' '||")}) like ?${E_} order by id desc limit 8`, L);
+  out.products = (await q(`select id,name,category,price,images from products where (${['name', 'category', 'summary'].map(co).join("||' '||")}) like ?${E_} order by name limit 8`, L)).map(r => ({ id: r.id, name: r.name, category: r.category, price: r.price, img: JSON.parse(r.images)[0] || '' }));
+  out.customers = await q(`select name,org,email,phone,count(*) n from quotations where (${['name', 'org', 'email', 'phone'].map(co).join("||' '||")}) like ?${E_} group by lower(coalesce(nullif(email,''),phone)) order by max(id) desc limit 6`, L);
+  out.emails = await q(`select id,subject,to_addr,created from emails where (${co('subject')}||' '||${co('to_addr')}) like ?${E_} order by id desc limit 5`, L);
+  return out;
+}, 1);
+
 /* admin: invoices, customers, emails */
 R('GET', '/api/admin/invoices', async () => ({ invoices: (await q('select id,no,qno,pay_date,method,name,org,email,phone,total,sent_at,status from invoices order by id desc')), currency: (await S()).currency }), 1);
 R('GET', '/api/admin/invoices/:id/html', async c => { const v = (await q1('select * from invoices where id=?', c.params.id)); if (!v) throw new HE(404, 'Not found'); const link = await invLink(v, origin(c.req)); v._link = link; return { link, html: invoiceHtml(v, (await S())).replace('cid:nexgen-logo', origin(c.req) + '/media/logo-round.png') }; }, 1);
