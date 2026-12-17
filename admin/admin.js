@@ -62,7 +62,7 @@ function shell() {
 }
 const routes = [[/^#\/?$/, dash], [/^#\/quotations$/, quotes], [/^#\/quotations\/(\d+)$/, quote], [/^#\/invoices$/, invoices], [/^#\/products$/, products], [/^#\/products\/([\w-]+)$/, product], [/^#\/inventory$/, inventory], [/^#\/customers$/, customers], [/^#\/emails$/, emails], [/^#\/settings$/, settings]];
 async function route() {
-  if (!S.token || !$('#mn')) return; const h = location.hash || '#/', mn = $('#mn');
+  if (!S.token || !$('#mn')) return; const full = location.hash || '#/', h = full.split('?')[0], mn = $('#mn'); S.open = new URLSearchParams(full.split('?')[1] || '').get('open');
   for (const [re, fn] of routes) {
     const m = re.exec(h); if (!m) continue;
     $$('#sd a[data-n]').forEach(a => a.classList.toggle('on', a.dataset.n === '#/' ? h === '#/' || h === '#' : h.startsWith(a.dataset.n)));
@@ -80,10 +80,32 @@ const head = (t, extra = '') => `<div class="ph"><h1>${EMO[t] ? EMO[t] + ' ' : '
 /* ---------------- dashboard ---------------- */
 async function dash() {
   const d = await api('/admin/dashboard'); S.cur = d.currency; const mx = Math.max(...d.months.map(m => m.t), 1);
-  $('#mn').innerHTML = head('Dashboard') + `<div class="grid" style="margin-bottom:16px"><div class="card stat" data-go="#/quotations"><span>New quotations</span><b>${d.newQ}</b></div><div class="card stat"><span>Open requests</span><b>${d.openQ}</b></div><div class="card stat"><span>Revenue this month</span><b>${f0(d.revMonth)}</b><span>${d.invMonth} invoice${d.invMonth === 1 ? '' : 's'}</span></div><div class="card stat"><span>Total revenue</span><b>${f0(d.revTotal)}</b></div><div class="card stat" data-go="#/products"><span>Products</span><b>${d.products}</b></div></div>
+  $('#mn').innerHTML = `<div class="welcome"><h1><span class="wave">👋</span> Hi, WELCOME TO NEXGEN ADMIN MANAGEMENT SYSTEM.</h1><p class="mu sm">Signed in as ${esc(S.email)} · ${new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</p></div>
+<div class="gs card"><div class="gsb"><span>🔎</span><input id="gq" type="search" placeholder="Click here to search across…" autocomplete="off" enterkeyhint="search"></div><div id="gr"></div></div>
+<div class="grid" style="margin-bottom:16px"><div class="card stat" data-go="#/quotations"><span>New quotations</span><b>${d.newQ}</b></div><div class="card stat"><span>Open requests</span><b>${d.openQ}</b></div><div class="card stat"><span>Revenue this month</span><b>${f0(d.revMonth)}</b><span>${d.invMonth} invoice${d.invMonth === 1 ? '' : 's'}</span></div><div class="card stat"><span>Total revenue</span><b>${f0(d.revTotal)}</b></div><div class="card stat" data-go="#/products"><span>Products</span><b>${d.products}</b></div></div>
 <div class="grid2" style="gap:16px"><div class="card"><h2>Revenue, last 6 months</h2><div class="bars">${d.months.map(m => `<div title="${f0(m.t)}"><span>${m.t ? Math.round(m.t / 1000) + 'k' : ''}</span><i style="height:${Math.max(2, m.t / mx * 100)}%"></i>${new Date(m.m + '-01').toLocaleDateString('en-GB', { month: 'short' })}</div>`).join('')}</div></div>
 <div class="card"><h2 style="margin-bottom:6px">Most requested equipment</h2>${d.top.map(t => `<div class="li" style="cursor:default"><div class="main">${esc(t[0])}</div><b>${t[1]}×</b></div>`).join('') || '<div class="empty">No requests yet</div>'}</div></div>
 <div class="card"><div class="row" style="margin-bottom:6px"><h2>Recent quotation requests</h2><span class="sp"></span><a href="#/quotations">View all</a></div>${d.recent.map(qItem).join('') || '<div class="empty">No quotation requests yet. They appear here when customers submit the checkout form.</div>'}</div>`;
+  gsearch();
+}
+function gsearch() {
+  const inp = $('#gq'), box = $('#gr'); let t, n = 0;
+  const sec = (ic, title, rows) => rows ? `<div class="gh">${ic} ${title}</div>${rows}` : '';
+  const row = (go, a, b, end) => `<div class="li" data-go="${go}"><div class="main"><b>${a}</b><span class="mu sm">${b}</span></div>${end ? `<div class="end">${end}</div>` : ''}</div>`;
+  const draw = r => {
+    const pages = NAV.filter(x => x[1].toLowerCase().includes(inp.value.trim().toLowerCase()));
+    const html = [
+      sec('📄', 'Pages', pages.map(x => row(x[0], `${x[2]} ${x[1]}`, 'Open this section')).join('')),
+      sec('📝', 'Quotations', r.quotes.map(x => row('#/quotations/' + x.id, esc(x.name) + (x.org ? ' · ' + esc(x.org) : ''), `${esc(x.no)} · ${dt(x.created)}`, `<span class="chip ${x.status}">${ST[x.status]}</span>`)).join('')),
+      sec('🧾', 'Invoices', r.invoices.map(x => row('#/invoices?open=' + x.id, `${esc(x.no)} · ${esc(x.name)}`, `${dt(x.pay_date)}${x.org ? ' · ' + esc(x.org) : ''}`, `<b>${f0(x.total)}</b>`)).join('')),
+      sec('📦', 'Products', r.products.map(x => row('#/products/' + x.id, esc(x.name), esc(x.category), x.price ? `<b>${f0(x.price)}</b>` : '<span class="mu sm">No price</span>')).join('')),
+      sec('👥', 'Customers', r.customers.map(x => `<div class="li" style="cursor:default"><div class="main"><b>${esc(x.name)}${x.org ? ' · ' + esc(x.org) : ''}</b><span class="mu sm">${esc(x.email)} · ${esc(x.phone)}</span>${acts(x)}</div><div class="end sm mu">${x.n} request${x.n === 1 ? '' : 's'}</div></div>`).join('')),
+      sec('✉️', 'Emails', r.emails.map(x => row('#/emails?open=' + x.id, esc(x.subject), `To ${esc(x.to_addr)} · ${dt(x.created)}`)).join(''))
+    ].join('');
+    box.innerHTML = html || '<div class="empty">😕 Nothing found. Try another word, a name, a phone number or an invoice number.</div>';
+  };
+  inp.oninput = () => { clearTimeout(t); const v = inp.value.trim(); if (v.length < 2) { box.innerHTML = ''; return; } const my = ++n; box.innerHTML = '<div class="empty">Searching…</div>'; t = setTimeout(async () => { try { const r = await api('/admin/search?q=' + encodeURIComponent(v)); if (my === n) draw(r); } catch (e) { if (my === n) box.innerHTML = `<div class="empty">${esc(e.message)}</div>`; } }, 250); };
+  inp.onkeydown = e => { if (e.key === 'Escape') { inp.value = ''; box.innerHTML = ''; } };
 }
 const qItem = r => `<div class="li" data-go="#/quotations/${r.id}"><div class="main"><b>${esc(r.name)}${r.org ? ' · ' + esc(r.org) : ''}</b><span class="mu sm">${esc(r.no)} · ${dt(r.created)} · ${r.items.length} item${r.items.length === 1 ? '' : 's'}</span></div><div class="end"><span class="chip ${r.status}">${ST[r.status]}</span>${r.est ? `<div class="sm mu">${f0(r.est)}</div>` : ''}</div></div>`;
 
@@ -171,6 +193,7 @@ async function invoices() {
     m.$('#iw').onclick = () => { const to = prompt('WhatsApp number to send the invoice to:', row.phone || ''); if (!to) return; const n = waNum(to); if (n.length < 9) return toast('That number does not look right.', 1); const msg = `Hello ${row.name}, thank you for your payment. 🙏\nYour invoice ${row.no} (${fmt(row.total)}) is ready.\nDownload it here: ${h.link}\n\n${S.set.settings.company}`; window.open(`https://wa.me/${n}?text=${encodeURIComponent(msg)}`, '_blank'); };
     m.$('#ir').onclick = async () => { const to = prompt('Send invoice to this email:', row.email); if (!to) return; try { const x = await api(`/admin/invoices/${row.id}/resend`, { body: { email: to } }); x.mail.ok ? toast(x.mail.dev ? 'Test mode: logged, not sent' : 'Invoice emailed to ' + to) : toast('Email failed: ' + x.mail.error, 1); } catch (er) { toast(er.message, 1); } };
   };
+  if (S.open) { const el = $(`[data-inv="${S.open}"]`); S.open = null; if (el) el.click(); }
 }
 
 /* ---------------- products ---------------- */
@@ -252,6 +275,7 @@ async function emails() {
   const d = await api('/admin/emails');
   $('#mn').innerHTML = head('Email log') + (S.set.mail.configured ? '' : '<div class="msg">Email sending is switched off, so messages are recorded here but not delivered.</div>') + `<div class="card">${d.emails.map(m => `<div class="li" data-em="${m.id}"><div class="main"><b>${esc(m.subject)}</b><span class="mu sm">To ${esc(m.to_addr)} · ${dt(m.created)}${m.error ? ' · ' + esc(m.error) : ''}</span></div><div class="end"><span class="chip ${m.status}">${m.status === 'dev' ? 'Test' : m.status}</span></div></div>`).join('') || '<div class="empty">No emails yet.</div>'}</div>`;
   $('#mn').onclick = async e => { const r = e.target.closest('[data-em]'); if (!r) return; const h = await api('/admin/emails/' + r.dataset.em); const m = modal('<div class="row" style="margin-bottom:10px"><h2>Email preview</h2><span class="sp"></span><button class="btn s o" data-close>Close</button></div><iframe id="if" title="Email"></iframe>', true); m.$('#if').srcdoc = h.html.replace('cid:nexgen-logo', '/media/logo-round.png'); };
+  if (S.open) { const el = $(`[data-em="${S.open}"]`); S.open = null; if (el) el.click(); }
 }
 
 /* ---------------- settings ---------------- */
