@@ -29,14 +29,18 @@ const SCHEMA = [
 let ready;
 const init = () => ready || (ready = (async () => {
   await DB.batch(SCHEMA.map(s => DB.prepare(s)));
-  if (!(await q1('select count(*) c from products')).c) {
+  await DB.prepare("delete from settings where k='email'").run();
+  const seeded = await q1("select 1 x from settings where k='seeded'");
+  if (!seeded && !(await q1('select count(*) c from products')).c) {
     const ins = 'insert into products(id,name,category,summary,description,specs,uses,price,images,created,updated) values(?,?,?,?,?,?,?,?,?,?,?)', t = new Date().toISOString();
     for (let i = 0; i < SEED.length; i += 25) await DB.batch(SEED.slice(i, i + 25).map(p => DB.prepare(ins).bind(...norm([p.id, p.name, p.category, p.summary, p.description, JSON.stringify(p.specs), JSON.stringify(p.uses), p.price, JSON.stringify(p.images), t, t]))));
   }
+  await DB.prepare("insert or ignore into settings values('seeded','1')").run();
 })().catch(e => { ready = null; throw e; }));
 
-const DEF = { company: 'NexGen Medical Supplies Limited', address: 'Gaberone Plaza, 6th Floor, Room 6, Nairobi CBD', phone: '0798 696 156', email: 'business@nexgenmedicalsuppliesltd.co.ke', currency: 'KES', vat_rate: '16', kra_pin: '', payment_info: '', invoice_note: 'Thank you for choosing NexGen Medical Supplies Limited. Advancing Healthcare Every Day.', notify_email: '' };
-const S = async () => { const o = { ...DEF }; for (const r of (await q('select k,v from settings'))) if (r.k !== 'inv_secret') o[r.k] = r.v; if (o.email === 'nexgenmedicalsuppliesltd@gmail.com') o.email = 'business@nexgenmedicalsuppliesltd.co.ke'; return o; };
+const BIZ_EMAIL = 'business@nexgenmedicalsuppliesltd.co.ke';
+const DEF = { company: 'NexGen Medical Supplies Limited', address: 'Gaberone Plaza, 6th Floor, Room 6, Nairobi CBD', phone: '0798 696 156', email: BIZ_EMAIL, currency: 'KES', vat_rate: '16', kra_pin: '', payment_info: '', invoice_note: 'Thank you for choosing NexGen Medical Supplies Limited. Advancing Healthcare Every Day.', notify_email: '' };
+const S = async () => { const o = { ...DEF }; for (const r of (await q('select k,v from settings'))) if (r.k !== 'inv_secret' && r.k !== 'seeded') o[r.k] = r.v; o.email = BIZ_EMAIL; return o; };
 const SITE = () => (E.PUBLIC_URL || 'https://nexgenmedicalsuppliesltd.co.ke').replace(/\/$/, '');
 
 /* ---------- helpers ---------- */
@@ -184,7 +188,8 @@ const dropFiles = async (oldJ, newJ) => { const keep = new Set(JSON.parse(newJ))
 R('GET', '/api/admin/products', async () => ({ products: (await q('select * from products order by category,name')).map(r => ({ ...r, specs: JSON.parse(r.specs), uses: JSON.parse(r.uses), images: JSON.parse(r.images) })), categories: [...new Set((await q('select distinct category c from products')).map(r => r.c).concat(['Imaging', 'Laboratory', 'Patient Monitoring', 'Theatre & Surgical', 'Hospital Furniture', 'Mobility Aids', 'Dental', 'Consumables']))].sort() }), 1);
 R('POST', '/api/admin/products', async c => { const p = prodIn(c.body); let id = slug(p.name), n = 2; while ((await q1('select 1 from products where id=?', id))) id = slug(p.name) + '-' + n++; (await run('insert into products(id,name,category,summary,description,specs,uses,price,stock,images,published,created,updated) values(?,?,?,?,?,?,?,?,?,?,?,?,?)', id, p.name, p.category, p.summary, p.description, p.specs, p.uses, p.price, p.stock, p.images, p.published, now(), now())); return { id }; }, 1);
 R('PUT', '/api/admin/products/:id', async c => { const o = (await q1('select * from products where id=?', c.params.id)); if (!o) throw new HE(404, 'Not found'); const p = prodIn(c.body); (await run('update products set name=?,category=?,summary=?,description=?,specs=?,uses=?,price=?,stock=?,images=?,published=?,updated=? where id=?', p.name, p.category, p.summary, p.description, p.specs, p.uses, p.price, p.stock, p.images, p.published, now(), o.id)); (await dropFiles(o.images, p.images)); return { ok: true }; }, 1);
-R('DELETE', '/api/admin/products/:id', async c => { const o = (await q1('select * from products where id=?', c.params.id)); if (o) { (await run('delete from products where id=?', o.id)); (await dropFiles(o.images, '[]')); } return { ok: true }; }, 1);
+R('DELETE', '/api/admin/products/:id', async c => { const o = (await q1('select * from products where id=?', c.params.id)); if (o) { (await run('delete from products where id=?', o.id)); (await run('delete from inventory where pid=?', o.id)); (await run('delete from stock_log where pid=?', o.id)); (await dropFiles(o.images, '[]')); } return { ok: true }; }, 1);
+R('DELETE', '/api/admin/products', async () => { const n = (await run('delete from products')).changes; await run('delete from inventory'); await run('delete from stock_log'); await run("delete from files where type like 'image/%'"); return { ok: true, n }; }, 1);
 R('POST', '/api/admin/upload', async c => {
   const m = /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+\/=]+)$/.exec(c.body.data || ''); if (!m) throw new HE(400, 'Upload a JPG, PNG or WebP image.');
   const head = atob(m[2].slice(0, 24)), len = m[2].length * 0.75; if (len > 1.5e6 || len < 20) throw new HE(400, 'Image too large (max 1.5 MB). The admin page shrinks photos automatically; try another photo.');
@@ -205,7 +210,8 @@ R('PUT', '/api/admin/quotations/:id', async c => {
   const items = r.invoice_id || b.items === undefined ? r.items : JSON.stringify(normItems(b.items));
   (await run('update quotations set name=?,phone=?,email=?,org=?,location=?,notes=?,admin_note=?,status=?,items=?,discount=?,vat_rate=? where id=?', f('name'), f('phone'), email, f('org'), f('location'), f('notes'), f('admin_note'), status, items, r.invoice_id ? r.discount : Math.max(0, r2(b.discount ?? r.discount)), r.invoice_id ? r.vat_rate : Math.min(100, Math.max(0, +(b.vat_rate ?? r.vat_rate) || 0)), r.id)); return { ok: true };
 }, 1);
-R('DELETE', '/api/admin/quotations/:id', async c => { const r = (await q1('select invoice_id from quotations where id=?', c.params.id)); if (r && r.invoice_id) throw new HE(409, 'This quotation has an invoice and cannot be deleted. Set it to Cancelled instead.'); (await run('delete from quotations where id=?', c.params.id)); return { ok: true }; }, 1);
+R('DELETE', '/api/admin/quotations/:id', async c => { (await run('delete from quotations where id=?', c.params.id)); return { ok: true }; }, 1);
+R('DELETE', '/api/admin/quotations', async () => ({ ok: true, n: (await run('delete from quotations')).changes }), 1);
 R('POST', '/api/admin/quotations/:id/pay', async c => {
   const r = (await q1('select * from quotations where id=?', c.params.id)); if (!r) throw new HE(404, 'Not found');
   if (r.invoice_id) throw new HE(409, 'This quotation is already invoiced. Use Invoices > Resend.');
@@ -233,6 +239,8 @@ R('POST', '/api/admin/inventory/:id', async c => {
   await run('update products set stock=? where id=?', qty > 0 ? 'in_stock' : 'out_of_stock', p.id);
   return { qty, low };
 }, 1);
+R('DELETE', '/api/admin/inventory/:id', async c => { await run('delete from inventory where pid=?', c.params.id); await run('delete from stock_log where pid=?', c.params.id); return { ok: true }; }, 1);
+R('DELETE', '/api/admin/inventory', async () => { const n = (await run('delete from inventory')).changes; await run('delete from stock_log'); return { ok: true, n }; }, 1);
 R('GET', '/api/admin/inventory/:id/log', async c => ({ log: await q('select delta,qty,note,created from stock_log where pid=? order by id desc limit 30', c.params.id) }), 1);
 
 /* admin: search across everything */
@@ -253,13 +261,26 @@ R('GET', '/api/admin/search', async c => {
 R('GET', '/api/admin/invoices', async () => ({ invoices: (await q('select id,no,qno,pay_date,method,name,org,email,phone,total,sent_at,status from invoices order by id desc')), currency: (await S()).currency }), 1);
 R('GET', '/api/admin/invoices/:id/html', async c => { const v = (await q1('select * from invoices where id=?', c.params.id)); if (!v) throw new HE(404, 'Not found'); const link = await invLink(v, origin(c.req)); v._link = link; return { link, html: invoiceHtml(v, (await S())).replace('cid:nexgen-logo', origin(c.req) + '/media/logo-round.png') }; }, 1);
 R('POST', '/api/admin/invoices/:id/resend', async c => { const v = (await q1('select * from invoices where id=?', c.params.id)); if (!v) throw new HE(404, 'Not found'); if (c.body.email) { const e = cleanEmail(c.body.email); (await run('update invoices set email=? where id=?', e, v.id)); v.email = e; } return { mail: await sendInvoice(v) }; }, 1);
+R('DELETE', '/api/admin/invoices/:id', async c => { await run("update quotations set invoice_id=null,status='in_progress' where invoice_id=?", c.params.id); await run('delete from invoices where id=?', c.params.id); return { ok: true }; }, 1);
+R('DELETE', '/api/admin/invoices', async () => { await run("update quotations set invoice_id=null,status='in_progress' where invoice_id is not null"); return { ok: true, n: (await run('delete from invoices')).changes }; }, 1);
+R('DELETE', '/api/admin/customers', async c => {
+  const u = c.url.searchParams;
+  if (u.get('all') === '1') { await run('delete from quotations'); await run('delete from invoices'); return { ok: true }; }
+  const email = cl(u.get('email'), 120).toLowerCase(), phone = cl(u.get('phone'), 40);
+  if (email) { await run('delete from quotations where lower(email)=?', email); await run('delete from invoices where lower(email)=?', email); }
+  else if (phone) { await run("delete from quotations where phone=? and coalesce(email,'')=''", phone); await run("delete from invoices where phone=? and coalesce(email,'')=''", phone); }
+  else throw new HE(400, 'Customer not specified.');
+  return { ok: true };
+}, 1);
 R('GET', '/api/admin/customers', async () => { const m = new Map(); for (const r of (await q('select * from quotations order by id'))) { const k = (r.email || r.phone).toLowerCase(), o = m.get(k) || { name: '', org: '', email: '', phone: '', quotes: 0, paid: 0, last: '' }; Object.assign(o, { name: r.name, org: r.org || o.org, email: r.email, phone: r.phone, last: r.created }); o.quotes++; m.set(k, o); } for (const v of (await q('select email,total from invoices'))) { const o = m.get((v.email || '').toLowerCase()); if (o) o.paid += v.total; } return { customers: [...m.values()].sort((a, b) => b.last.localeCompare(a.last)), currency: (await S()).currency }; }, 1);
 R('GET', '/api/admin/emails', async () => ({ emails: (await q('select id,created,to_addr,subject,kind,status,error from emails order by id desc limit 200')) }), 1);
+R('DELETE', '/api/admin/emails', async () => ({ ok: true, n: (await run('delete from emails')).changes }), 1);
+R('DELETE', '/api/admin/emails/:id', async c => { await run('delete from emails where id=?', c.params.id); return { ok: true }; }, 1);
 R('GET', '/api/admin/emails/:id', async c => ({ html: ((await q1('select html from emails where id=?', c.params.id)) || {}).html || '' }), 1);
 
 /* admin: settings & team */
 R('GET', '/api/admin/settings', async () => ({ settings: (await S()), mail: { configured: !!KEY, from: FROM }, team: (await q('select id,email,created from admins order by id')) }), 1);
-R('PUT', '/api/admin/settings', async c => { for (const k of Object.keys(DEF)) if (c.body[k] !== undefined) { const v = cl(c.body[k], k === 'payment_info' || k === 'invoice_note' ? 1000 : 200); if (k === 'notify_email' && v && !okEmail(v)) throw new HE(400, 'Notification email is not valid.'); (await run('insert or replace into settings values(?,?)', k, v)); } return { ok: true }; }, 1);
+R('PUT', '/api/admin/settings', async c => { for (const k of Object.keys(DEF)) if (k !== 'email' && c.body[k] !== undefined) { const v = cl(c.body[k], k === 'payment_info' || k === 'invoice_note' ? 1000 : 200); if (k === 'notify_email' && v && !okEmail(v)) throw new HE(400, 'Notification email is not valid.'); (await run('insert or replace into settings values(?,?)', k, v)); } return { ok: true }; }, 1);
 R('POST', '/api/admin/team', async c => { const email = cleanEmail(c.body.email); needPw(c.body.password); if ((await q1('select 1 from admins where email=?', email))) throw new HE(409, 'That email is already an admin.'); (await run('insert into admins(email,pass,created) values(?,?,?)', email, (await hashPw(c.body.password)), now())); return { ok: true }; }, 1);
 R('DELETE', '/api/admin/team/:id', async c => { if (+c.params.id === c.admin.id) throw new HE(400, "You can't remove yourself."); (await run('delete from sessions where admin=?', c.params.id)); (await run('delete from admins where id=?', c.params.id)); return { ok: true }; }, 1);
 R('POST', '/api/admin/password', async c => { if (!(await checkPw(String(c.body.current || ''), c.admin.pass))) throw new HE(400, 'Current password is incorrect.'); needPw(c.body.password); (await run('update admins set pass=? where id=?', (await hashPw(c.body.password)), c.admin.id)); return { ok: true }; }, 1);
@@ -271,7 +292,7 @@ export default {
   async fetch(req, env, ctx) {
     E = env; DB = env.DB; ASSETS = env.ASSETS; KEY = env.RESEND_API_KEY || ''; FROM = env.MAIL_FROM || 'NexGen MEDICAL SUPPLIES LIMITED <onboarding@resend.dev>';
     const url = new URL(req.url), p = decodeURIComponent(url.pathname), J = (o, s = 200, h = {}) => new Response(JSON.stringify(o), { status: s, headers: { ...HDR, 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...h } });
-    if (/^\/(worker\/|wrangler\.jsonc|\.)/.test(p) || /\.md$/.test(p)) return new Response('Not found', { status: 404 });
+    if (/^\/(worker\/|wrangler\.jsonc|package(-lock)?\.json|_headers|\.)/.test(p) || /\.md$/.test(p)) return new Response('Not found', { status: 404 });
     if (!p.startsWith('/api/') && !p.startsWith('/uploads/')) return ASSETS.fetch(req);
     const cors = {}, o = req.headers.get('origin'), ORIGINS = (E.ALLOWED_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean);
     if (o && (ORIGINS.includes('*') || ORIGINS.includes(o))) Object.assign(cors, { 'Access-Control-Allow-Origin': o, Vary: 'Origin', 'Access-Control-Allow-Headers': 'Content-Type, Authorization', 'Access-Control-Allow-Methods': 'GET,POST,PUT,DELETE,OPTIONS' });
