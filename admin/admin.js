@@ -6,7 +6,11 @@ const fmt = n => S.cur + ' ' + (+n || 0).toLocaleString('en-US', { minimumFracti
 const f0 = n => S.cur + ' ' + Math.round(+n || 0).toLocaleString('en-US');
 const dt = s => s ? new Date(s.length === 10 ? s + 'T00:00' : s).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '';
 const src = u => /^https?:|^\//.test(u) ? u : '/' + u;
-const wipe = what => { const t = prompt(`This permanently deletes ${what}. It cannot be undone.\n\nType DELETE to confirm:`); if (t === null) return false; if (t.trim().toUpperCase() !== 'DELETE') { toast('Nothing was deleted. You must type DELETE.', 1); return false; } return true; };
+/* Clean in-app dialogs (replace the browser's confirm / prompt pop-ups). Deleting always needs the word DELETE typed. */
+function dlg(html, setup) { return new Promise(res => { const o = document.createElement('div'); o.className = 'ov'; o.style.zIndex = 90; o.innerHTML = `<div class="md" style="max-width:420px">${html}</div>`; document.body.appendChild(o); const kd = e => { if (e.key === 'Escape') done(null); }, done = v => { o.remove(); document.removeEventListener('keydown', kd); res(v); }; document.addEventListener('keydown', kd); o.addEventListener('mousedown', e => { if (e.target === o) done(null); }); setup(o, done); }); }
+const askDelete = (msg, btn = 'Delete') => dlg(`<h2>🗑 Confirm delete</h2><p style="margin:8px 0 14px;line-height:1.5">${esc(msg)}</p><label class="f">Type <b>DELETE</b> to confirm<input id="dx" autocomplete="off" autocapitalize="characters" placeholder="DELETE"></label><div class="row"><button class="btn d" id="dy" disabled>${esc(btn)}</button><button class="btn o" id="dn">Cancel</button></div>`, (o, done) => { const inp = $('#dx', o), y = $('#dy', o); inp.oninput = () => { y.disabled = inp.value.trim().toUpperCase() !== 'DELETE'; }; inp.onkeydown = e => { if (e.key === 'Enter' && !y.disabled) done(true); }; y.onclick = () => done(true); $('#dn', o).onclick = () => done(false); setTimeout(() => inp.focus(), 60); }).then(v => v === true);
+const askText = (title, label, value = '', btn = 'Send') => dlg(`<h2>${esc(title)}</h2><label class="f" style="margin-top:10px">${esc(label)}<input id="tx" type="email" value="${esc(value)}" autocomplete="off"></label><div class="row"><button class="btn g" id="ty">${esc(btn)}</button><button class="btn o" id="tn">Cancel</button></div>`, (o, done) => { const inp = $('#tx', o), go = () => { const v = inp.value.trim(); if (!v) return inp.focus(); done(v); }; inp.onkeydown = e => { if (e.key === 'Enter') go(); }; $('#ty', o).onclick = go; $('#tn', o).onclick = () => done(null); setTimeout(() => inp.focus(), 60); });
+const wipe = what => askDelete(`This permanently deletes ${what}. It cannot be undone.`, 'Delete everything');
 const DB_ = (cls, attr, v, label = '🗑') => `<button class="btn s d ${cls}" ${attr}="${esc(v)}" aria-label="Delete" title="Delete">${label}</button>`;
 const _st = document.createElement('style'); _st.textContent = `.pk{border:1.5px solid var(--ln);border-radius:14px;padding:10px;background:#f8faff;margin-bottom:12px}.pkb{display:flex;align-items:center;gap:8px;background:#fff;border:1.5px solid var(--blue);border-radius:12px;padding:2px 10px}.pkb input{border:0!important;outline:0!important;flex:1;font-size:15px;padding:11px 4px;background:transparent;min-width:0;box-shadow:none!important}.pkb .x{border:0;background:#e8eefb;border-radius:50%;width:26px;height:26px;cursor:pointer}.pkc{display:flex;gap:6px;overflow-x:auto;padding:8px 0 4px}.pkc button{flex:none;border:1px solid var(--ln);background:#fff;border-radius:99px;padding:5px 12px;font-size:12px;font-weight:600;color:var(--navy);cursor:pointer}.pkc button.on{background:var(--navy);color:#fff;border-color:var(--navy)}.pkr{max-height:340px;overflow:auto;margin-top:6px}.pkr .pr{display:flex;align-items:center;gap:10px;padding:8px;border-radius:10px;cursor:pointer;background:#fff;border:1px solid var(--ln);margin-bottom:6px}.pkr .pr:hover{border-color:var(--blue)}.pkr .th{flex:0 0 42px;height:42px;border-radius:8px;background:#eef2fa center/cover;display:grid;place-items:center}.pkr .pm{flex:1;min-width:0}.pkr .pm b{display:block;font-size:13px;word-break:break-word}.pkr .pm span{font-size:12px;color:var(--mu)}.pkr .ad{flex:none;background:var(--green);color:#fff;border-radius:99px;padding:6px 12px;font-weight:700;font-size:12px}.pkr .cu{border-style:dashed;background:#fffdf3}.pkr mark{background:#fff3b0;border-radius:3px;padding:0}.it{grid-template-columns:24px 44px 1fr auto!important}.ith{width:44px;height:44px;border-radius:10px;background:#eef2fa center/cover;display:grid;place-items:center;font-size:18px}.itn input{width:100%;box-sizing:border-box}.it.np{box-shadow:inset 3px 0 0 var(--amber);padding-left:6px}.it.flash{animation:flsh 1.4s}@keyframes flsh{0%{background:#d9f7d2}100%{background:transparent}}.qs{display:flex;align-items:center;gap:4px}.qs button{width:34px;height:34px;border-radius:50%;border:1.5px solid var(--navy);background:#fff;font-size:18px;font-weight:700;cursor:pointer;color:var(--navy);padding:0}.qs input{width:64px;text-align:center}.qbar{position:sticky;bottom:0;z-index:20;display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:#fff;border:1px solid var(--ln);border-radius:16px;padding:12px 16px;box-shadow:0 -6px 20px rgba(8,31,92,.14);margin-top:8px}.qbar small{display:block;color:var(--mu);font-size:11px}.qbar b{font-size:20px;color:var(--navy)}.stp{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%;background:var(--navy);color:#fff;font-size:13px;margin-right:8px}.rv{border:1px solid var(--ln);border-radius:12px;padding:10px;margin-bottom:8px}.rv.warn{border-color:var(--amber);background:#fffaf0}.rv .rq{width:70px}.sg{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}`; document.head.appendChild(_st);
 const SRC = { website: '🌐 Website', admin: '🧑‍💼 Admin', upload: '📎 Upload' };
@@ -138,7 +142,7 @@ async function importList(o = {}) {
 }
 let FM;
 async function qDoc() { try { await saveQ(true); const h = await api(`/admin/quotations/${Q.id}/html`); const m = modal(`<div class="row" style="margin-bottom:10px"><h2>${esc(Q.no)}</h2><span class="sp"></span><button class="btn s o" id="ip">⬇️ PDF</button><button class="btn s o" data-close>Close</button></div><iframe id="if" title="Quotation"></iframe>`, true); m.$('#if').srcdoc = h.html; m.$('#ip').onclick = () => dlPdf(`/admin/quotations/${Q.id}/pdf`, Q.no); } catch (x) { toast(x.message, 1); } }
-async function qMail() { try { await saveQ(true); const to = prompt('Send quotation to this email:', Q.email || ''); if (!to) return; const x = await api(`/admin/quotations/${Q.id}/send`, { body: { email: to } }); x.mail.ok ? toast(x.mail.dev ? 'Test mode: logged, not sent' : 'Quotation emailed to ' + to) : toast('Email failed: ' + x.mail.error, 1); } catch (x) { toast(x.message, 1); } }
+async function qMail() { try { await saveQ(true); const to = await askText('✉️ Email quotation', 'Send to this email address', Q.email || ''); if (!to) return; const x = await api(`/admin/quotations/${Q.id}/send`, { body: { email: to } }); x.mail.ok ? toast(x.mail.dev ? 'Test mode: logged, not sent' : 'Quotation emailed to ' + to) : toast('Email failed: ' + x.mail.error, 1); } catch (x) { toast(x.message, 1); } }
 async function qWa() { try { await saveQ(true); const h = await api(`/admin/quotations/${Q.id}/html`), sub = Q.items.reduce((s, i) => s + i.qty * i.price, 0), dc = Math.min(+$('#disc').value || 0, sub), tot = sub - dc + Math.round((sub - dc) * (+$('#vat').value || 0)) / 100; waPdf({ kind: 'quotation', no: Q.no, name: Q.name, phone: Q.phone, total: tot, link: h.link, path: `/admin/quotations/${Q.id}/pdf` }); } catch (x) { toast(x.message, 1); } }
 async function qDup() { try { const r = await api(`/admin/quotations/${Q.id}/duplicate`, { body: {} }); toast('Duplicated'); location.hash = '#/quotations/' + r.id; } catch (x) { toast(x.message, 1); } }
 async function qFile(read) {
@@ -271,8 +275,8 @@ async function quotes() {
     if (e.target.closest('#qnew')) return newQ();
     if (e.target.closest('#qup')) return importList({ mode: 'new' }).catch(er => toast(er.message, 1));
     try {
-      if (x && confirm('Delete this quotation request permanently? Any invoice for it is kept (delete it under Invoices).')) { await api('/admin/quotations/' + x.dataset.qd, { method: 'DELETE' }); d.quotations = d.quotations.filter(r => r.id != x.dataset.qd); draw(); toast('Deleted'); }
-      else if (all && wipe('ALL ' + d.quotations.length + ' quotation requests (invoices are kept)')) { await api('/admin/quotations', { method: 'DELETE' }); d.quotations = []; draw(); toast('All quotations deleted'); }
+      if (x && await askDelete('Delete this quotation request permanently? Any invoice for it is kept (delete it under Invoices).')) { await api('/admin/quotations/' + x.dataset.qd, { method: 'DELETE' }); d.quotations = d.quotations.filter(r => r.id != x.dataset.qd); draw(); toast('Deleted'); }
+      else if (all && await wipe('ALL ' + d.quotations.length + ' quotation requests (invoices are kept)')) { await api('/admin/quotations', { method: 'DELETE' }); d.quotations = []; draw(); toast('All quotations deleted'); }
     } catch (er) { toast(er.message, 1); }
     const b = e.target.closest('#tb button'); if (b) { st = b.dataset.s; $$('#tb button').forEach(x => x.classList.toggle('on', x === b)); draw(); } };
   $('#mn').oninput = e => { if (e.target.id === 'qs') { q = e.target.value.toLowerCase(); draw(); } }; draw();
@@ -313,7 +317,7 @@ ${lock ? '' : '<hr style="border:0;border-top:1px solid var(--ln);margin:16px 0"
     totalsUI(); touch();
   };
   mn.onchange = e => { if (e.target.id === 'c_status') touch(); };
-  mn.onclick = e => {
+  mn.onclick = async e => {
     const t = e.target, b = t.closest('button'); if (!b) return;
     const it = b.closest('.it');
     if (b.dataset.del !== undefined) { Q.items.splice(+it.dataset.n, 1); drawItems(); touch(); }
@@ -323,7 +327,7 @@ ${lock ? '' : '<hr style="border:0;border-top:1px solid var(--ln);margin:16px 0"
     else if (b.id === 'sv') saveQ().catch(x => toast(x.message, 1));
     else if (b.id === 'pay' || b.id === 'pay2') payModal();
     else if (b.id === 'qpdf') saveQ(true).then(() => dlPdf(`/admin/quotations/${Q.id}/pdf`, Q.no)).catch(x => toast(x.message, 1)); else if (b.id === 'qv') qDoc(); else if (b.id === 'qe') qMail(); else if (b.id === 'qw') qWa(); else if (b.id === 'qdup') qDup(); else if (b.id === 'qfd') qFile(false); else if (b.id === 'qfr') qFile(true);
-    else if (b.id === 'del' && confirm('Delete this quotation request permanently?' + (INV ? ' Its invoice is kept (delete it under Invoices).' : ''))) api('/admin/quotations/' + Q.id, { method: 'DELETE' }).then(() => { toast('Deleted'); location.hash = '#/quotations'; }).catch(x => toast(x.message, 1));
+    else if (b.id === 'del' && await askDelete('Delete this quotation request permanently?' + (INV ? ' Its invoice is kept (delete it under Invoices).' : ''))) api('/admin/quotations/' + Q.id, { method: 'DELETE' }).then(() => { toast('Deleted'); location.hash = '#/quotations'; }).catch(x => toast(x.message, 1));
   };
 }
 function drawItems() {
@@ -367,15 +371,15 @@ async function invoices() {
   $('#mn').onclick = async e => {
     const xd = e.target.closest('[data-idel]'), xa = e.target.closest('#iall');
     if (xd || xa) { try {
-      if (xd && confirm('Delete this invoice permanently? The quotation goes back to In progress.')) { await api('/admin/invoices/' + xd.dataset.idel, { method: 'DELETE' }); toast('Invoice deleted'); invoices(); }
-      else if (xa && wipe('ALL ' + d.invoices.length + ' invoices and sales records')) { await api('/admin/invoices', { method: 'DELETE' }); toast('All invoices deleted'); invoices(); }
+      if (xd && await askDelete('Delete this invoice permanently? The quotation goes back to In progress.')) { await api('/admin/invoices/' + xd.dataset.idel, { method: 'DELETE' }); toast('Invoice deleted'); invoices(); }
+      else if (xa && await wipe('ALL ' + d.invoices.length + ' invoices and sales records')) { await api('/admin/invoices', { method: 'DELETE' }); toast('All invoices deleted'); invoices(); }
     } catch (er) { toast(er.message, 1); } return; }
     const r = e.target.closest('[data-inv]'); if (!r) return; const row = d.invoices.find(x => x.id == r.dataset.inv), h = await api(`/admin/invoices/${row.id}/html`).catch(x => toast(x.message, 1)); if (!h) return;
     const m = modal(`<div class="row" style="margin-bottom:10px"><h2>${esc(row.no)}</h2><span class="sp"></span><button class="btn s o" id="ip">⬇️ PDF</button><button class="btn s g" id="ir">✉️ Email</button><button class="btn s d" id="id">🗑 Delete</button><button class="btn s wa" id="iw">🟢 WhatsApp</button><button class="btn s o" data-close>Close</button></div><iframe id="if" title="Invoice"></iframe>`, true);
     m.$('#if').srcdoc = h.html; m.$('#ip').onclick = () => dlPdf(`/admin/invoices/${row.id}/pdf`, row.no);
     m.$('#iw').onclick = () => waPdf({ kind: 'invoice', no: row.no, name: row.name, phone: row.phone, total: row.total, link: h.link, path: `/admin/invoices/${row.id}/pdf` });
-    m.$('#id').onclick = async () => { if (!confirm('Delete invoice ' + row.no + ' permanently? The quotation goes back to In progress.')) return; try { await api('/admin/invoices/' + row.id, { method: 'DELETE' }); m.close(); toast('Invoice deleted'); invoices(); } catch (er) { toast(er.message, 1); } };
-    m.$('#ir').onclick = async () => { const to = prompt('Send invoice to this email:', row.email); if (!to) return; try { const x = await api(`/admin/invoices/${row.id}/resend`, { body: { email: to } }); x.mail.ok ? toast(x.mail.dev ? 'Test mode: logged, not sent' : 'Invoice emailed to ' + to) : toast('Email failed: ' + x.mail.error, 1); } catch (er) { toast(er.message, 1); } };
+    m.$('#id').onclick = async () => { if (!await askDelete('Delete invoice ' + row.no + ' permanently? The quotation goes back to In progress.')) return; try { await api('/admin/invoices/' + row.id, { method: 'DELETE' }); m.close(); toast('Invoice deleted'); invoices(); } catch (er) { toast(er.message, 1); } };
+    m.$('#ir').onclick = async () => { const to = await askText('✉️ Email invoice', 'Send to this email address', row.email || ''); if (!to) return; try { const x = await api(`/admin/invoices/${row.id}/resend`, { body: { email: to } }); x.mail.ok ? toast(x.mail.dev ? 'Test mode: logged, not sent' : 'Invoice emailed to ' + to) : toast('Email failed: ' + x.mail.error, 1); } catch (er) { toast(er.message, 1); } };
   };
   if (S.open) { const el = $(`[data-inv="${S.open}"]`); S.open = null; if (el) el.click(); }
 }
@@ -392,8 +396,8 @@ async function products() {
   $('#mn').onclick = async e => {
     const x = e.target.closest('[data-pd]'), all = e.target.closest('#pall');
     try {
-      if (x && confirm('Delete this product and its photos?')) { await api('/admin/products/' + x.dataset.pd, { method: 'DELETE' }); S.prods = S.prods.filter(p => p.id !== x.dataset.pd); toast('Product deleted'); draw(); }
-      else if (all && wipe('ALL ' + S.prods.length + ' products, their photos and stock counts')) { await api('/admin/products', { method: 'DELETE' }); S.prods = []; toast('All products deleted'); draw(); }
+      if (x && await askDelete('Delete this product and its photos?')) { await api('/admin/products/' + x.dataset.pd, { method: 'DELETE' }); S.prods = S.prods.filter(p => p.id !== x.dataset.pd); toast('Product deleted'); draw(); }
+      else if (all && await wipe('ALL ' + S.prods.length + ' products, their photos and stock counts')) { await api('/admin/products', { method: 'DELETE' }); S.prods = []; toast('All products deleted'); draw(); }
     } catch (er) { toast(er.message, 1); }
   };
   $('#mn').oninput = e => { if (e.target.id === 'ps') { q = e.target.value.toLowerCase(); draw(); } };
@@ -414,8 +418,8 @@ async function inventory() {
   $('#mn').onchange = e => { if (e.target.id === 'if2') { f = e.target.value; draw(); } };
   $('#mn').onclick = async e => {
     const b = e.target.closest('button'); if (!b) return;
-    if (b.id === 'vall') { if (!wipe('ALL stock counts and stock history')) return; try { await api('/admin/inventory', { method: 'DELETE' }); L.forEach(i => Object.assign(i, { tracked: false, qty: 0, low: 5 })); draw(); toast('All stock counts removed'); } catch (x) { toast(x.message, 1); } return; }
-    if (b.dataset.x) { if (!confirm('Remove the stock count and history for this product?')) return; try { await api('/admin/inventory/' + b.dataset.x, { method: 'DELETE' }); Object.assign(L.find(i => i.id === b.dataset.x), { tracked: false, qty: 0, low: 5 }); draw(); toast('Stock count removed'); } catch (x) { toast(x.message, 1); } return; }
+    if (b.id === 'vall') { if (!await wipe('ALL stock counts and stock history')) return; try { await api('/admin/inventory', { method: 'DELETE' }); L.forEach(i => Object.assign(i, { tracked: false, qty: 0, low: 5 })); draw(); toast('All stock counts removed'); } catch (x) { toast(x.message, 1); } return; }
+    if (b.dataset.x) { if (!await askDelete('Remove the stock count and history for this product?')) return; try { await api('/admin/inventory/' + b.dataset.x, { method: 'DELETE' }); Object.assign(L.find(i => i.id === b.dataset.x), { tracked: false, qty: 0, low: 5 }); draw(); toast('Stock count removed'); } catch (x) { toast(x.message, 1); } return; }
     if (b.dataset.d) { const [id, dl] = b.dataset.d.split(':'); try { await save(id, { delta: +dl, note: dl > 0 ? 'Added 1' : 'Removed 1' }); } catch (x) { toast(x.message, 1); } return; }
     if (b.dataset.e) { const it = L.find(x => x.id === b.dataset.e);
       const m = modal(`<h2>🏷️ ${esc(it.name)}</h2><div class="grid2" style="margin-top:12px"><label class="f">Quantity in stock<input id="v_q" type="number" min="0" inputmode="numeric" value="${it.qty}"></label><label class="f">Warn me when it falls to<input id="v_l" type="number" min="0" inputmode="numeric" value="${it.low}"></label></div><label class="f">Note (optional, e.g. New delivery)<input id="v_n" maxlength="120"></label><div class="row"><button class="btn" id="v_s">💾 Save</button><button class="btn o" data-close>Cancel</button></div><h3 style="margin:18px 0 6px">History</h3><div id="v_h" class="sm mu">Loading…</div>`);
@@ -449,7 +453,7 @@ async function product(id) {
     const t = e.target, lines = id => $('#' + id).value.split('\n').map(s => s.trim()).filter(Boolean);
     if (t.dataset.mv) { const [n, dir] = t.dataset.mv.split(':').map(Number); [imgs[n], imgs[n + dir]] = [imgs[n + dir], imgs[n]]; draw(); }
     else if (t.dataset.rm) { imgs.splice(+t.dataset.rm, 1); draw(); }
-    else if (t.id === 'pdel') { if (confirm('Delete this product and its photos?')) { await api('/admin/products/' + p.id, { method: 'DELETE' }); toast('Product deleted'); location.hash = '#/products'; } }
+    else if (t.id === 'pdel') { if (await askDelete('Delete this product and its photos?')) { await api('/admin/products/' + p.id, { method: 'DELETE' }); toast('Product deleted'); location.hash = '#/products'; } }
     else if (t.id === 'psv') {
       t.disabled = true;
       try { const body = { name: $('#p_name').value, category: $('#p_cat').value, price: $('#p_price').value, stock: $('#p_stock').value, summary: $('#p_sum').value, description: $('#p_desc').value, specs: lines('p_specs'), uses: lines('p_uses'), images: imgs, published: $('#p_pub').checked }; await api('/admin/products' + (isNew ? '' : '/' + p.id), { method: isNew ? 'POST' : 'PUT', body }); toast(isNew ? 'Product added' : 'Product saved'); location.hash = '#/products'; }
@@ -482,8 +486,8 @@ async function customers() {
     try {
       if (nw) custModal(null, customers);
       else if (ed) custModal(d.customers[+ed.dataset.ce], customers);
-      else if (x) { const c = d.customers[+x.dataset.cd]; if (!confirm('Delete ' + c.name + ' with all their quotation requests and invoices? This cannot be undone.')) return; await api('/admin/customers?id=' + (c.id || '') + '&email=' + encodeURIComponent(c.email || '') + '&phone=' + encodeURIComponent(c.phone || ''), { method: 'DELETE' }); toast('Customer deleted'); customers(); }
-      else if (all && wipe('ALL ' + d.customers.length + ' customers with every quotation request and invoice')) { await api('/admin/customers?all=1', { method: 'DELETE' }); toast('All customers deleted'); customers(); }
+      else if (x) { const c = d.customers[+x.dataset.cd]; if (!await askDelete('Delete ' + c.name + ' with all their quotation requests and invoices? This cannot be undone.')) return; await api('/admin/customers?id=' + (c.id || '') + '&email=' + encodeURIComponent(c.email || '') + '&phone=' + encodeURIComponent(c.phone || ''), { method: 'DELETE' }); toast('Customer deleted'); customers(); }
+      else if (all && await wipe('ALL ' + d.customers.length + ' customers with every quotation request and invoice')) { await api('/admin/customers?all=1', { method: 'DELETE' }); toast('All customers deleted'); customers(); }
     } catch (er) { toast(er.message, 1); }
   };
 }
@@ -493,8 +497,8 @@ async function emails() {
   $('#mn').onclick = async e => {
     const x = e.target.closest('[data-ed]'), all = e.target.closest('#eall');
     if (x || all) { try {
-      if (x && confirm('Delete this email from the log?')) { await api('/admin/emails/' + x.dataset.ed, { method: 'DELETE' }); toast('Email deleted'); emails(); }
-      else if (all && wipe('ALL ' + d.emails.length + ' emails in the log')) { await api('/admin/emails', { method: 'DELETE' }); toast('Email log cleared'); emails(); }
+      if (x && await askDelete('Delete this email from the log?')) { await api('/admin/emails/' + x.dataset.ed, { method: 'DELETE' }); toast('Email deleted'); emails(); }
+      else if (all && await wipe('ALL ' + d.emails.length + ' emails in the log')) { await api('/admin/emails', { method: 'DELETE' }); toast('Email log cleared'); emails(); }
     } catch (er) { toast(er.message, 1); } return; }
     const r = e.target.closest('[data-em]'); if (!r) return; const h = await api('/admin/emails/' + r.dataset.em); const m = modal('<div class="row" style="margin-bottom:10px"><h2>Email preview</h2><span class="sp"></span><button class="btn s o" data-close>Close</button></div><iframe id="if" title="Email"></iframe>', true); m.$('#if').srcdoc = h.html.replace('cid:nexgen-logo', '/media/logo-round.png'); };
   if (S.open) { const el = $(`[data-em="${S.open}"]`); S.open = null; if (el) el.click(); }
@@ -512,7 +516,7 @@ async function settings() {
     const t = e.target; const go = async (fn, ok) => { try { await fn(); if (ok) toast(ok); } catch (x) { toast(x.message, 1); } };
     if (t.id === 'ss') go(async () => { const body = {}; $$('[data-k]').forEach(i => body[i.dataset.k] = i.value); await api('/admin/settings', { method: 'PUT', body }); S.cur = body.currency || 'KES'; S.prods = null; }, 'Settings saved');
     else if (t.id === 'ta') go(async () => { await api('/admin/team', { body: { email: $('#t_e').value, password: $('#t_p').value } }); settings(); }, 'Administrator added');
-    else if (t.dataset.rt && confirm('Remove this administrator?')) go(async () => { await api('/admin/team/' + t.dataset.rt, { method: 'DELETE' }); settings(); }, 'Removed');
+    else if (t.dataset.rt && await askDelete('Remove this administrator?')) go(async () => { await api('/admin/team/' + t.dataset.rt, { method: 'DELETE' }); settings(); }, 'Removed');
     else if (t.id === 'wp') go(async () => { await api('/admin/password', { body: { current: $('#w_c').value, password: $('#w_n').value } }); $('#w_c').value = $('#w_n').value = ''; }, 'Password changed');
   };
 }
