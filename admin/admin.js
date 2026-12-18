@@ -8,6 +8,80 @@ const dt = s => s ? new Date(s.length === 10 ? s + 'T00:00' : s).toLocaleDateStr
 const src = u => /^https?:|^\//.test(u) ? u : '/' + u;
 const wipe = what => { const t = prompt(`This permanently deletes ${what}. It cannot be undone.\n\nType DELETE to confirm:`); if (t === null) return false; if (t.trim().toUpperCase() !== 'DELETE') { toast('Nothing was deleted. You must type DELETE.', 1); return false; } return true; };
 const DB_ = (cls, attr, v, label = '🗑') => `<button class="btn s d ${cls}" ${attr}="${esc(v)}" aria-label="Delete" title="Delete">${label}</button>`;
+const SRC = { website: '🌐 Website', admin: '🧑‍💼 Admin', upload: '📎 Upload' };
+const lazy = u => new Promise((ok, no) => { if (document.querySelector(`script[src="${u}"]`)) return ok(); const s = document.createElement('script'); s.src = u; s.onload = ok; s.onerror = () => no(new Error('Could not load the file reader. Check your internet connection.')); document.head.appendChild(s); });
+const CDN = 'https://cdnjs.cloudflare.com/ajax/libs/';
+async function fileText(file) {
+  const ext = (file.name.split('.').pop() || '').toLowerCase(), buf = await file.arrayBuffer();
+  if (ext === 'docx') { await lazy(CDN + 'mammoth/1.6.0/mammoth.browser.min.js'); return (await mammoth.extractRawText({ arrayBuffer: buf })).value; }
+  if (ext === 'pdf') {
+    await lazy(CDN + 'pdf.js/3.11.174/pdf.min.js'); pdfjsLib.GlobalWorkerOptions.workerSrc = URL.createObjectURL(new Blob([`importScripts("${CDN}pdf.js/3.11.174/pdf.worker.min.js")`], { type: 'text/javascript' }));
+    const pdf = await pdfjsLib.getDocument({ data: buf }).promise; let out = '';
+    for (let n = 1; n <= pdf.numPages && n <= 30; n++) { const tc = await (await pdf.getPage(n)).getTextContent(), rows = new Map(); for (const it of tc.items) { const y = Math.round(it.transform[5] / 3); (rows.get(y) || rows.set(y, []).get(y)).push(it); } out += [...rows.entries()].sort((x, y) => y[0] - x[0]).map(([, r]) => r.sort((x, y) => x.transform[4] - y.transform[4]).map(i => i.str).join(' ').replace(/\s+/g, ' ').trim()).join('\n') + '\n'; }
+    return out;
+  }
+  if (ext === 'doc') throw new Error('Old .doc files cannot be read. Save the file as .docx or PDF, or paste the list instead.');
+  return new TextDecoder().decode(buf);
+}
+const b64 = file => new Promise(ok => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.readAsDataURL(file); });
+const STOP = new Set(['the', 'and', 'for', 'with', 'of', 'a', 'an', 'to', 'in', 'pcs', 'pc', 'set']);
+const toks = s => String(s).toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter(w => w.length > 1 && !STOP.has(w));
+function parseList(text) {
+  const prods = (S.prods || []).map(p => ({ p, t: new Set(toks(p.name + ' ' + p.category)) })), out = [];
+  for (const raw of String(text).split(/\r?\n/)) {
+    let l = raw.replace(/\t/g, ' ').trim(); if (l.length < 3) continue;
+    l = l.replace(/^\s*(?:\d{1,3}\s*[.)]\s+|[-•*·▪●]\s*)/, '');
+    if (/^(item|description|qty|quantity|s\/?n|no\b|total|sub\s*total|vat|date|page|tel|phone|email|address|dear|regards|thank|kind|yours|please|quotation|request|ref|from|to)\b/i.test(l)) continue;
+    l = l.replace(/(?:ksh|kes)\.?\s*[\d,.]+/gi, ' ').replace(/\d{1,3}(?:,\d{3})+(?:\.\d+)?/g, ' ').replace(/@\s*[\d.]*/g, ' ');
+    let qty = 0, m;
+    if ((m = l.match(/(?:^|\s)(\d{1,4})\s*(?:x|×|pcs|pc|pieces|units|unit|nos|boxes|box|packs|pack|pairs|pair|rolls|roll|sets|set|cartons|carton)\b\.?/i))) { qty = +m[1]; l = l.replace(m[0], ' '); }
+    else if ((m = l.match(/\b(?:x|×|qty:?|quantity:?)\s*(\d{1,4})\b/i))) { qty = +m[1]; l = l.replace(m[0], ' '); }
+    else { const lead = l.match(/^(\d{1,4})\s+(?=[A-Za-z])/), trail = l.match(/\s(\d{1,4})\s*$/); if (trail) { qty = +trail[1]; l = l.replace(/\s\d{1,4}\s*$/, ''); if (lead) l = l.replace(/^\d{1,4}\s+/, ''); } else if (lead) { qty = +lead[1]; l = l.replace(/^\d{1,4}\s+/, ''); } }
+    const name = l.replace(/\s+/g, ' ').replace(/^[\s\-–:,;|.]+|[\s\-–:,;|.]+$/g, '');
+    if ((name.match(/[A-Za-z]/g) || []).length < 3) continue;
+    const t = new Set(toks(name)); let best = null, bs = 0;
+    for (const x of prods) { let k = 0; t.forEach(w => { if (x.t.has(w)) k++; }); const sc = t.size && x.t.size ? 2 * k / (t.size + x.t.size) : 0; if (sc > bs) { bs = sc; best = x.p; } }
+    out.push(bs >= 0.5 ? { pid: best.id, name: best.name, qty: qty || 1, price: best.price || 0, bought: true, matched: 1 } : { pid: '', name, qty: qty || 1, price: 0, bought: true });
+    if (out.length >= 60) break;
+  }
+  return out;
+}
+async function newQ() {
+  const m = modal(`<h2>➕ New quotation</h2><p class="mu sm">Enter the customer, then add products from your shop or your own items on the next page.</p><div class="grid2"><label class="f">Customer name *<input id="nq_n"></label><label class="f">Phone / WhatsApp<input id="nq_p"></label><label class="f">Email<input id="nq_e" type="email"></label><label class="f">Organisation<input id="nq_o"></label><label class="f">Location<input id="nq_l"></label></div><label class="f">Notes<textarea id="nq_m" rows="2"></textarea></label><div class="row"><button class="btn g" id="nq_go">Create &amp; add items</button><button class="btn o" data-close>Cancel</button></div>`);
+  m.$('#nq_go').onclick = async e => { e.target.disabled = true; try { const r = await api('/admin/quotations', { body: { name: m.$('#nq_n').value, phone: m.$('#nq_p').value, email: m.$('#nq_e').value, org: m.$('#nq_o').value, location: m.$('#nq_l').value, notes: m.$('#nq_m').value, source: 'admin' } }); m.close(); location.hash = '#/quotations/' + r.id; } catch (x) { toast(x.message, 1); e.target.disabled = false; } };
+}
+async function listModal() {
+  if (!S.prods) S.prods = (await api('/admin/products')).products; let file = null;
+  const m = modal(`<h2>📎 Client list → quotation</h2><p class="mu sm">Upload the client's PDF or Word list (max 1.4 MB), or paste it. Items are read and matched to your products. You can edit everything afterwards.</p><label class="drop"><input type="file" id="lf" accept=".pdf,.docx,.txt,.csv" class="hide">📄 Tap to choose a PDF / Word file</label><div id="lnote" class="sm mu" style="margin:6px 0"></div><label class="f">Items (one per line, e.g. 5 x Hospital bed)<textarea id="lt" rows="7"></textarea></label><div class="grid2"><label class="f">Customer name *<input id="l_n"></label><label class="f">Phone<input id="l_p"></label><label class="f">Email<input id="l_e" type="email"></label><label class="f">Organisation<input id="l_o"></label></div><div class="row"><button class="btn g" id="lgo">Create quotation</button><button class="btn o" data-close>Cancel</button></div>`);
+  m.$('#lf').onchange = async e => {
+    const f = e.target.files[0]; if (!f) return; if (f.size > 1.4e6) { e.target.value = ''; return toast('File is too big (max 1.4 MB).', 1); }
+    m.$('#lnote').textContent = 'Reading ' + f.name + '…';
+    try { const tx = await fileText(f), it = parseList(tx); file = /\.(pdf|docx)$/i.test(f.name) ? f : null;
+      if (it.length) { m.$('#lt').value = it.map(i => i.qty + ' x ' + i.name).join('\n'); m.$('#lnote').textContent = `✅ ${it.length} line(s) read, ${it.filter(i => i.matched).length} matched to your products. Check them below.`; }
+      else { m.$('#lt').value = tx.trim().slice(0, 3000); m.$('#lnote').textContent = tx.trim() ? 'No clear items found. Edit the text below into one item per line.' : 'No text found (scanned file?). The file will still be attached; type the items below.'; }
+    } catch (x) { m.$('#lnote').textContent = ''; toast(x.message, 1); }
+  };
+  m.$('#lgo').onclick = async e => {
+    const name = m.$('#l_n').value.trim(); if (!name) return toast('Enter the customer name.', 1); e.target.disabled = true;
+    try { const body = { name, phone: m.$('#l_p').value, email: m.$('#l_e').value, org: m.$('#l_o').value, source: 'upload', items: parseList(m.$('#lt').value) }; if (file) body.file = { name: file.name, data: await b64(file) };
+      const r = await api('/admin/quotations', { body }); m.close(); toast('Quotation created. Check the items.'); location.hash = '#/quotations/' + r.id; } catch (x) { toast(x.message, 1); e.target.disabled = false; }
+  };
+}
+let FM;
+async function qDoc() { try { await saveQ(true); const h = await api(`/admin/quotations/${Q.id}/html`); const m = modal(`<div class="row" style="margin-bottom:10px"><h2>${esc(Q.no)}</h2><span class="sp"></span><button class="btn s o" id="ip">🖨️ Print / PDF</button><button class="btn s o" data-close>Close</button></div><iframe id="if" title="Quotation"></iframe>`, true); m.$('#if').srcdoc = h.html; m.$('#ip').onclick = () => { const w = m.$('#if').contentWindow; w.focus(); w.print(); }; } catch (x) { toast(x.message, 1); } }
+async function qMail() { try { await saveQ(true); const to = prompt('Send quotation to this email:', Q.email || ''); if (!to) return; const x = await api(`/admin/quotations/${Q.id}/send`, { body: { email: to } }); x.mail.ok ? toast(x.mail.dev ? 'Test mode: logged, not sent' : 'Quotation emailed to ' + to) : toast('Email failed: ' + x.mail.error, 1); } catch (x) { toast(x.message, 1); } }
+async function qWa() { try { await saveQ(true); } catch (x) { return toast(x.message, 1); } let n = waNum(Q.phone || ''); if (n.length < 9) { n = waNum(prompt('WhatsApp number:', '') || ''); if (n.length < 9) return toast('That number does not look right.', 1); }
+  const sub = Q.items.reduce((s, i) => s + i.qty * i.price, 0), dc = Math.min(+$('#disc').value || 0, sub), tot = sub - dc + Math.round((sub - dc) * (+$('#vat').value || 0)) / 100;
+  const msg = `Hello ${Q.name}, here is your quotation ${Q.no} from ${S.set.settings.company}:\n\n` + Q.items.map((i, k) => `${k + 1}. ${i.name} x ${i.qty}${i.price ? ' @ ' + fmt(i.price) : ''}`).join('\n') + `\n\nTotal: ${fmt(tot)}\nReply here to confirm your order. Thank you!`; window.open(`https://wa.me/${n}?text=${encodeURIComponent(msg)}`, '_blank'); }
+async function qDup() { try { const r = await api(`/admin/quotations/${Q.id}/duplicate`, { body: {} }); toast('Duplicated'); location.hash = '#/quotations/' + r.id; } catch (x) { toast(x.message, 1); } }
+async function qFile(read) {
+  try { const f = await api(`/admin/quotations/${Q.id}/file`), blob = new Blob([Uint8Array.from(atob(f.data), c => c.charCodeAt(0))], { type: f.type });
+    if (!read) { const l = document.createElement('a'); l.href = URL.createObjectURL(blob); l.download = f.name; l.click(); return; }
+    toast('Reading the file…'); const it = parseList(await fileText(new File([blob], f.name, { type: f.type })));
+    if (!it.length) return toast('No clear item lines found. Open the file and add the items yourself.', 1);
+    Q.items.push(...it); drawItems(); toast(it.length + ' item(s) added (' + it.filter(i => i.matched).length + ' matched). Check them, then Save.');
+  } catch (x) { toast(x.message, 1); }
+}
 const ST = { new: 'New', in_progress: 'In progress', paid: 'Paid', cancelled: 'Cancelled' };
 const waNum = p => { let d = String(p).replace(/\D/g, ''); if (d.startsWith('0')) d = '254' + d.slice(1); else if (d.length === 9) d = '254' + d; return d; };
 function burst(e = ['🎉', '✨', '💚', '🩺', '✅']) { if (matchMedia('(prefers-reduced-motion:reduce)').matches) return; for (let i = 0; i < 18; i++) { const x = document.createElement('span'); x.className = 'bst'; x.textContent = e[i % e.length]; x.style.left = (38 + Math.random() * 24) + 'vw'; x.style.top = '58vh'; x.style.setProperty('--dx', (Math.random() * 260 - 130) + 'px'); x.style.setProperty('--dy', -(120 + Math.random() * 240) + 'px'); document.body.appendChild(x); setTimeout(() => x.remove(), 1300); } }
@@ -109,15 +183,17 @@ function gsearch() {
   inp.oninput = () => { clearTimeout(t); const v = inp.value.trim(); if (v.length < 2) { box.innerHTML = ''; return; } const my = ++n; box.innerHTML = '<div class="empty">Searching…</div>'; t = setTimeout(async () => { try { const r = await api('/admin/search?q=' + encodeURIComponent(v)); if (my === n) draw(r); } catch (e) { if (my === n) box.innerHTML = `<div class="empty">${esc(e.message)}</div>`; } }, 250); };
   inp.onkeydown = e => { if (e.key === 'Escape') { inp.value = ''; box.innerHTML = ''; } };
 }
-const qItem = (r, del) => `<div class="li" data-go="#/quotations/${r.id}"><div class="main"><b>${esc(r.name)}${r.org ? ' · ' + esc(r.org) : ''}</b><span class="mu sm">${esc(r.no)} · ${dt(r.created)} · ${r.items.length} item${r.items.length === 1 ? '' : 's'}</span></div><div class="end"><span class="chip ${r.status}">${ST[r.status]}</span>${r.est ? `<div class="sm mu">${f0(r.est)}</div>` : ''}${del ? `<div style="margin-top:6px">${DB_('', 'data-qd', r.id)}</div>` : ''}</div></div>`;
+const qItem = (r, del) => `<div class="li" data-go="#/quotations/${r.id}"><div class="main"><b>${esc(r.name)}${r.org ? ' · ' + esc(r.org) : ''}</b><span class="mu sm">${esc(r.no)} · ${dt(r.created)} · ${r.items.length} item${r.items.length === 1 ? '' : 's'}${SRC[r.source] ? ' · ' + SRC[r.source] : ''}</span></div><div class="end"><span class="chip ${r.status}">${ST[r.status]}</span>${r.est ? `<div class="sm mu">${f0(r.est)}</div>` : ''}${del ? `<div style="margin-top:6px">${DB_('', 'data-qd', r.id)}</div>` : ''}</div></div>`;
 
 /* ---------------- quotations ---------------- */
 async function quotes() {
   const d = await api('/admin/quotations'); let st = '', q = '';
-  $('#mn').innerHTML = head('Quotations', '<button class="btn s d" id="qall">🗑 Delete all</button>') + `<div class="tabs" id="tb">${[['', 'All'], ...Object.entries(ST)].map(([k, v]) => `<button data-s="${k}" class="${k ? '' : 'on'}">${v}</button>`).join('')}</div><input id="qs" placeholder="Search name, company, phone, equipment…" style="margin-bottom:14px"><div class="card" id="ql"></div>`;
+  $('#mn').innerHTML = head('Quotations', '<button class="btn s" id="qnew">➕ New quotation</button><button class="btn s o" id="qup">📎 Upload client list</button><button class="btn s d" id="qall">🗑 Delete all</button>') + `<div class="tabs" id="tb">${[['', 'All'], ...Object.entries(ST)].map(([k, v]) => `<button data-s="${k}" class="${k ? '' : 'on'}">${v}</button>`).join('')}</div><input id="qs" placeholder="Search name, company, phone, equipment…" style="margin-bottom:14px"><div class="card" id="ql"></div>`;
   const draw = () => { const l = d.quotations.filter(r => (!st || r.status === st) && (!q || (r.no + r.name + r.org + r.email + r.phone + r.items.map(i => i.name).join(' ')).toLowerCase().includes(q))); $('#ql').innerHTML = l.map(r => qItem(r, 1)).join('') || '<div class="empty">Nothing here yet.</div>'; };
   $('#mn').onclick = async e => {
     const x = e.target.closest('[data-qd]'), all = e.target.closest('#qall');
+    if (e.target.closest('#qnew')) return newQ();
+    if (e.target.closest('#qup')) return listModal().catch(er => toast(er.message, 1));
     try {
       if (x && confirm('Delete this quotation request permanently? Any invoice for it is kept (delete it under Invoices).')) { await api('/admin/quotations/' + x.dataset.qd, { method: 'DELETE' }); d.quotations = d.quotations.filter(r => r.id != x.dataset.qd); draw(); toast('Deleted'); }
       else if (all && wipe('ALL ' + d.quotations.length + ' quotation requests (invoices are kept)')) { await api('/admin/quotations', { method: 'DELETE' }); d.quotations = []; draw(); toast('All quotations deleted'); }
@@ -127,7 +203,7 @@ async function quotes() {
 }
 let Q, INV;
 async function quote(id) {
-  const d = await api('/admin/quotations/' + id); S.cur = d.currency; Q = d.quotation; INV = d.invoice; const lock = !!INV;
+  const d = await api('/admin/quotations/' + id); S.cur = d.currency; Q = d.quotation; INV = d.invoice; FM = d.file; const lock = !!INV;
   if (!S.prods) S.prods = (await api('/admin/products')).products;
   const v = k => esc(Q[k] || ''), dis = lock ? 'disabled' : '';
   $('#mn').innerHTML = `<div class="ph"><a href="#/quotations">← Back</a><h1>${esc(Q.no)}</h1><span class="chip ${Q.status}">${ST[Q.status]}</span><span class="sp"></span><span class="mu sm">${dt(Q.created)}</span></div>
@@ -135,10 +211,11 @@ ${INV ? `<div class="msg ok">Paid and invoiced: <b>${esc(INV.no)}</b> · ${fmt(I
 <div class="card"><div class="row" style="margin-bottom:12px"><h2>Customer</h2><span class="sp"></span><a class="btn s o" target="_blank" rel="noopener" href="https://wa.me/${waNum(Q.phone)}">WhatsApp</a><a class="btn s o" href="tel:${esc(Q.phone)}">Call</a><a class="btn s o" href="mailto:${esc(Q.email)}">Email</a></div>
 <div class="grid2"><label class="f">Name<input id="c_name" value="${v('name')}"></label><label class="f">Phone / WhatsApp<input id="c_phone" value="${v('phone')}"></label><label class="f">Email (invoice is sent here)<input id="c_email" type="email" value="${v('email')}"></label><label class="f">Organisation<input id="c_org" value="${v('org')}"></label><label class="f">Location<input id="c_location" value="${v('location')}"></label></div>
 <p class="sm mu" style="margin:0">${esc(Q.type || '')} · ${esc(Q.delivery || '')} · Installation: ${esc(Q.install || '-')}</p>${Q.notes ? `<p style="background:var(--bg);border-radius:10px;padding:10px 12px;margin:10px 0 0"><b class="sm mu">Customer notes</b><br>${esc(Q.notes)}</p>` : ''}</div>
+<div class="card"><div class="row"><h2>Quotation document</h2><span class="sp"></span><button class="btn s o" id="qv">📄 View / Print</button><button class="btn s g" id="qe">✉️ Email to client</button><button class="btn s wa" id="qw">🟢 WhatsApp</button><button class="btn s o" id="qdup">📑 Duplicate</button></div>${FM ? `<p class="sm" style="margin:10px 0 0">📎 Client file: <b>${esc(FM.name)}</b> <button class="btn s o" id="qfd">Download</button> ${lock ? '' : '<button class="btn s" id="qfr">🔍 Read items from file</button>'}</p>` : ''}</div>
 <div class="card"><div class="row" style="margin-bottom:4px"><h2>Equipment</h2><span class="sp"></span>${lock ? '' : '<button class="btn s o" id="tall">Tick all</button>'}</div><p class="sm mu" style="margin:0 0 6px">${lock ? 'These items were invoiced.' : 'Tick the items the customer has bought, check the prices, then mark as paid.'}</p><div id="items"></div>
 ${lock ? '' : `<div class="row" style="margin-top:12px"><select id="addp" style="flex:1;min-width:180px"><option value="">+ Add item from products…</option>${S.prods.map(p => `<option value="${esc(p.id)}">${esc(p.name)}${p.price ? ' (' + Math.round(p.price).toLocaleString() + ')' : ''}</option>`).join('')}</select><button class="btn s o" id="addc">Custom line</button></div>`}
 <div class="grid2" style="margin-top:16px"><label class="f">Discount (${S.cur})<input id="disc" type="number" min="0" step="any" value="${Q.discount || ''}" placeholder="0" ${dis}></label><label class="f">VAT %<input id="vat" type="number" min="0" max="100" step="any" value="${Q.vat_rate}" ${dis}></label></div><div class="tt" id="tt"></div></div>
-<div class="card"><label class="f">Internal note (not shown to the customer)<textarea id="c_note" rows="2">${v('admin_note')}</textarea></label><div class="row">${lock ? '' : `<label class="f" style="margin:0">Status<select id="c_status" style="width:auto"><option value="new">New</option><option value="in_progress">In progress</option><option value="cancelled">Cancelled</option></select></label>`}<span class="sp"></span><button class="btn o" id="sv">Save changes</button>${lock ? '' : '<button class="btn g" id="pay">✔ Mark as paid &amp; send invoice</button>'}</div><p class="sm mu" style="margin:12px 0 0"><button class="btn s d" id="del">Delete request</button></p></div>`;
+<div class="card"><label class="f">Internal note (not shown to the customer)<textarea id="c_note" rows="2">${v('admin_note')}</textarea></label><div class="row">${lock ? '' : `<label class="f" style="margin:0">Status<select id="c_status" style="width:auto"><option value="new">New</option><option value="in_progress">In progress</option><option value="cancelled">Cancelled</option></select></label>`}<span class="sp"></span><button class="btn o" id="sv">Save changes</button>${lock ? '' : '<button class="btn g" id="pay">🧾 Make invoice (client has paid)</button>'}</div><p class="sm mu" style="margin:12px 0 0"><button class="btn s d" id="del">Delete request</button></p></div>`;
   if (!lock) $('#c_status').value = Q.status;
   drawItems();
   const mn = $('#mn');
@@ -155,6 +232,7 @@ ${lock ? '' : `<div class="row" style="margin-top:12px"><select id="addp" style=
     else if (t.id === 'addc') { Q.items.push({ pid: '', name: 'Custom item', qty: 1, price: 0, bought: true }); drawItems(); }
     else if (t.id === 'sv') saveQ().catch(x => toast(x.message, 1));
     else if (t.id === 'pay') payModal();
+    else if (t.id === 'qv') qDoc(); else if (t.id === 'qe') qMail(); else if (t.id === 'qw') qWa(); else if (t.id === 'qdup') qDup(); else if (t.id === 'qfd') qFile(false); else if (t.id === 'qfr') qFile(true);
     else if (t.id === 'del' && confirm('Delete this quotation request permanently?' + (INV ? ' Its invoice is kept (delete it under Invoices).' : ''))) api('/admin/quotations/' + Q.id, { method: 'DELETE' }).then(() => { toast('Deleted'); location.hash = '#/quotations'; }).catch(x => toast(x.message, 1));
   };
 }
@@ -178,7 +256,7 @@ async function payModal() {
   const t = calc(), email = $('#c_email').value;
   if (!t.n) return toast('Tick at least one purchased item first.', 1);
   if (Q.items.some(i => i.bought && !(i.price > 0))) return toast('Enter a price for every ticked item.', 1);
-  const m = modal(`<h2>Mark as paid &amp; send invoice</h2><p class="mu" style="margin:6px 0 14px">${t.n} item${t.n === 1 ? '' : 's'} · total <b>${fmt(t.total)}</b><br>Invoice goes to <b>${esc(email) || 'no email!'}</b></p><label class="f">Payment method<select id="pm"><option>M-Pesa</option><option>Bank transfer</option><option>Cash</option><option>Cheque</option><option>Card</option><option>Other</option></select></label><label class="f">Reference (M-Pesa code, cheque no…)<input id="pr" maxlength="80"></label><label class="f">Payment date<input type="date" id="pd" value="${new Date().toISOString().slice(0, 10)}"></label><label class="f" style="display:flex;gap:8px;align-items:center;font-size:13px"><input type="checkbox" id="ps" checked> Email the invoice to the customer now</label><div class="row"><button class="btn g" id="pgo">Confirm payment</button><button class="btn o" data-close>Cancel</button></div>`);
+  const m = modal(`<h2>Make invoice</h2><p class="mu" style="margin:6px 0 14px">${t.n} item${t.n === 1 ? '' : 's'} · total <b>${fmt(t.total)}</b><br>Invoice goes to <b>${esc(email) || 'no email!'}</b></p><label class="f">Payment method<select id="pm"><option>M-Pesa</option><option>Bank transfer</option><option>Cash</option><option>Cheque</option><option>Card</option><option>Other</option></select></label><label class="f">Reference (M-Pesa code, cheque no…)<input id="pr" maxlength="80"></label><label class="f">Payment date<input type="date" id="pd" value="${new Date().toISOString().slice(0, 10)}"></label><label class="f" style="display:flex;gap:8px;align-items:center;font-size:13px"><input type="checkbox" id="ps" checked> Email the invoice to the customer now</label><div class="row"><button class="btn g" id="pgo">Confirm payment</button><button class="btn o" data-close>Cancel</button></div>`);
   m.$('#pgo').onclick = async e => {
     e.target.disabled = true;
     try {
