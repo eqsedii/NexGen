@@ -1,6 +1,7 @@
 /* NexGen Admin Management System - Cloudflare Worker (API) + D1 database.
    The website and /admin pages are served as static assets by the same Worker (see wrangler.jsonc). */
 import SEED from './seed.json';
+import { buildPdf, pngInfo } from './pdf.js';
 let E = {}, DB, ASSETS, KEY = '', FROM = '';
 const norm = a => a.map(v => v === undefined ? null : typeof v === 'boolean' ? (v ? 1 : 0) : v);
 const q = async (s, ...a) => (await DB.prepare(s).bind(...norm(a)).all()).results;
@@ -19,6 +20,7 @@ const SCHEMA = [
   "create table if not exists invoices(id integer primary key,no text unique,qid integer,qno text,created text,pay_date text,method text,ref text,name text,email text,phone text,org text,location text,items text,subtotal real,discount real,vat_rate real,vat real,total real,sent_at text,status text default 'paid')",
   'create table if not exists emails(id integer primary key,created text,to_addr text,subject text,kind text,status text,error text,html text)',
   'create table if not exists settings(k text primary key,v text)',
+  "create table if not exists customers(id integer primary key,name text,phone text default '',email text default '',org text default '',location text default '',notes text default '',created text,updated text)",
   'create table if not exists qfiles(qid integer primary key,name text,type text,data text)',
   'create table if not exists hits(k text,t integer)',
   'create index if not exists hits_k on hits(k,t)',
@@ -75,6 +77,11 @@ const chkFile = f => {
   return { name, type: FEXT[ext], data: d };
 };
 const quoteView = q => { const all = JSON.parse(q.items), its = all.some(i => i.bought) ? all.filter(i => i.bought) : all, t = totals(its, q.discount, q.vat_rate); return { no: q.no, pay_date: (q.created || '').slice(0, 10), name: q.name, org: q.org, location: q.location, items: JSON.stringify(its), vat_rate: q.vat_rate, ...t, _quote: true }; };
+const b64 = b => { let s = ''; for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192)); return btoa(s); };
+let PLOGO;
+const pdfLogo = async () => { if (PLOGO === undefined) { try { const r = await ASSETS.fetch('https://assets.local/media/logo-pdf.png'); PLOGO = r.ok ? pngInfo(new Uint8Array(await r.arrayBuffer())) : null; } catch { PLOGO = null; } } return PLOGO; };
+const docPdf = async (v, s) => buildPdf({ kind: v._quote ? 'QUOTATION' : 'INVOICE', no: v.no, date: v.pay_date, name: v.name, org: v.org, location: v.location, method: v.method, ref: v.ref, qno: v.qno, items: JSON.parse(v.items), subtotal: v.subtotal, discount: v.discount, vat_rate: v.vat_rate, vat: v.vat, total: v.total }, s, await pdfLogo());
+const pdfRes = (bytes, no, dl) => new Response(bytes, { headers: { ...HDR, 'Content-Type': 'application/pdf', 'Content-Disposition': `${dl ? 'attachment' : 'inline'}; filename="NexGen-${no}.pdf"`, 'Cache-Control': 'private,no-store', 'X-Robots-Tag': 'noindex' } });
 const gcFiles = () => run('delete from qfiles where qid not in (select id from quotations)');
 const slug = s => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'product';
 
@@ -85,13 +92,13 @@ function layout(inner, s) {
 <tr><td style="height:6px;background:#081f5c"></td></tr><tr><td style="height:3px;background:#2ea31b"></td></tr><tr><td style="padding:28px 26px;font-size:15px;line-height:1.6">${inner}</td></tr>
 <tr><td style="background:#f5f8fd;padding:18px 26px;font-size:12px;color:#5b6684;line-height:1.6"><b style="color:#081f5c">${esc(s.company)}</b><br>${esc(s.address)}<br>${esc(s.phone)} &middot; ${esc(s.email)}${s.kra_pin ? '<br>PIN: ' + esc(s.kra_pin) : ''}</td></tr></table></td></tr></table></body></html>`;
 }
-async function sendMail({ to, subject, html, kind, logHtml }) {
+async function sendMail({ to, subject, html, kind, logHtml, attach }) {
   const id = (await run('insert into emails(created,to_addr,subject,kind,status,html) values(?,?,?,?,?,?)', now(), to, subject, kind, 'queued', logHtml || html)).lastInsertRowid;
   const set = async (st, er) => (await run('update emails set status=?,error=? where id=?', st, er || null, id));
   if (!KEY) { console.log(`[email:dev - no RESEND_API_KEY] to=${to} | ${subject}${kind === 'reset' ? ' | CODE ' + (html.match(/data-code="(\d+)"/) || [])[1] : ''}`); await set('dev'); return { ok: true, dev: true }; }
   try {
     const lg = await logo();
-    const r = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ from: FROM, to: [to], reply_to: (await S()).email, subject, ...(lg ? { html: html.split(SITE() + '/media/logo-email.png').join('cid:nexgen-logo'), attachments: [{ filename: 'nexgen-logo.png', content: lg, content_id: 'nexgen-logo', content_type: 'image/png' }] } : { html }) }) });
+    const r = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ from: FROM, to: [to], reply_to: (await S()).email, subject, ...(lg ? { html: html.split(SITE() + '/media/logo-email.png').join('cid:nexgen-logo') } : { html }), attachments: [...(lg ? [{ filename: 'nexgen-logo.png', content: lg, content_id: 'nexgen-logo', content_type: 'image/png' }] : []), ...(attach || [])] }) });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(j.message || 'The email service could not send this message (' + r.status + ')');
     await set('sent'); return { ok: true };
@@ -105,11 +112,13 @@ function invoiceHtml(v, s) {
 <table width="100%" cellpadding="0" cellspacing="0" style="background:#f5f8fd;border-radius:10px;margin-bottom:18px"><tr><td style="padding:14px 16px;font-size:13px;line-height:1.8"><b style="font-size:16px;color:#081f5c">${Q ? 'QUOTATION' : 'INVOICE'} ${esc(v.no)}</b> <span style="background:${Q ? '#0b4fd1' : '#2ea31b'};color:#fff;border-radius:99px;padding:2px 10px;font-size:11px;font-weight:700;margin-left:6px">${Q ? 'VALID 30 DAYS' : 'PAID'}</span><br>Date: ${esc(v.pay_date)}${Q ? '' : ' &nbsp;|&nbsp; Method: ' + esc(v.method) + (v.ref ? ' &nbsp;|&nbsp; Ref: ' + esc(v.ref) : '') + (v.qno ? '<br>Quotation: ' + esc(v.qno) : '')}<br>${Q ? 'Prepared for' : 'Billed to'}: <b>${esc(v.name)}</b>${v.org ? ', ' + esc(v.org) : ''}${v.location ? ' (' + esc(v.location) + ')' : ''}</td></tr></table>
 <table width="100%" cellpadding="0" cellspacing="0"><tr style="background:#081f5c;color:#fff;font-size:12px"><th align="left" style="padding:9px 8px">#</th><th align="left" style="padding:9px 8px">Item</th><th style="padding:9px 8px">Qty</th><th align="right" style="padding:9px 8px">Unit price</th><th align="right" style="padding:9px 8px">Amount</th></tr>${rows}
 ${tr('Subtotal', money(v.subtotal, c))}${v.discount > 0 ? tr('Discount', '- ' + money(v.discount, c)) : ''}${v.vat_rate > 0 ? tr('VAT (' + v.vat_rate + '%)', money(v.vat, c)) : ''}${tr(Q ? 'Total' : 'Total paid', money(v.total, c), 1)}</table>
-${s.payment_info ? `<p style="font-size:13px;color:#5b6684;margin:18px 0 0">${esc(s.payment_info).replace(/\n/g, '<br>')}</p>` : ''}<p style="margin:20px 0 0;color:#5b6684;font-size:14px">${esc(s.invoice_note)}</p>${v._link ? `<table cellpadding="0" cellspacing="0" style="margin:22px 0 0"><tr><td style="background:#2ea31b;border-radius:99px"><a href="${v._link}" style="display:inline-block;padding:12px 26px;color:#ffffff;font-weight:700;font-size:14px;text-decoration:none">&#11015; Download invoice (PDF)</a></td></tr></table><p style="font-size:12px;color:#5b6684;margin:8px 0 0">Open the link, then choose Download / Save as PDF.</p>` : ''}`, s);
+${s.payment_info ? `<p style="font-size:13px;color:#5b6684;margin:18px 0 0">${esc(s.payment_info).replace(/\n/g, '<br>')}</p>` : ''}<p style="margin:20px 0 0;color:#5b6684;font-size:14px">${esc(s.invoice_note)}</p>${v._link ? `<table cellpadding="0" cellspacing="0" style="margin:22px 0 0"><tr><td style="background:#2ea31b;border-radius:99px"><a href="${v._link}" style="display:inline-block;padding:12px 26px;color:#ffffff;font-weight:700;font-size:14px;text-decoration:none">&#11015; Download ${Q ? 'quotation' : 'invoice'} (PDF)</a></td></tr></table><p style="font-size:12px;color:#5b6684;margin:8px 0 0">The PDF is also attached to this email.</p>` : ''}`, s);
 }
-const invTok = async v => { let k = (await q1("select v from settings where k='inv_secret'")); if (!k) { k = { v: rnd(24) }; await run("insert or ignore into settings values('inv_secret',?)", k.v); k = await q1("select v from settings where k='inv_secret'"); } return (await sha('inv:' + v.id + ':' + v.no + ':' + k.v)).slice(0, 24); };
+const mkTok = async (pre, v) => { let k = (await q1("select v from settings where k='inv_secret'")); if (!k) { k = { v: rnd(24) }; await run("insert or ignore into settings values('inv_secret',?)", k.v); k = await q1("select v from settings where k='inv_secret'"); } return (await sha(pre + ':' + v.id + ':' + v.no + ':' + k.v)).slice(0, 24); };
+const invTok = v => mkTok('inv', v), qTok = v => mkTok('qt', v);
 const invLink = async (v, base) => `${base}/api/invoice/${v.id}/${await invTok(v)}`;
-const sendInvoice = async v => { v._link = await invLink(v, SITE()); const r = await sendMail({ to: v.email, subject: `Invoice ${v.no} - NexGen Medical Supplies Limited`, html: invoiceHtml(v, await S()), kind: 'invoice' }); if (r.ok) await run('update invoices set sent_at=? where id=?', now(), v.id); return r; };
+const invPdf = async (v, base) => `${base}/api/invoice/${v.id}/${await invTok(v)}/pdf`, qPdf = async (r, base) => `${base}/api/quotation/${r.id}/${await qTok(r)}/pdf`;
+const sendInvoice = async v => { v._link = await invPdf(v, SITE()); const s0 = await S(), pdf = await docPdf(v, s0); const r = await sendMail({ to: v.email, subject: `Invoice ${v.no} - NexGen Medical Supplies Limited`, html: invoiceHtml(v, s0), kind: 'invoice', attach: [{ filename: `NexGen-${v.no}.pdf`, content: b64(pdf) }] }); if (r.ok) await run('update invoices set sent_at=? where id=?', now(), v.id); return r; };
 
 
 /* ---------- routes ---------- */
@@ -126,9 +135,19 @@ R('GET', '/api/health', async () => ({ ok: true }));
 R('GET', '/api/invoice/:id/:tok', async c => {
   const v = await q1('select * from invoices where id=?', c.params.id), nf = () => new Response('Invoice not found', { status: 404 });
   if (!v || (await invTok(v)) !== c.params.tok) return nf();
-  const bar = '<div class="nobar" style="max-width:620px;margin:14px auto 0;text-align:center"><button onclick="window.print()" style="background:#2ea31b;color:#fff;border:0;border-radius:99px;padding:12px 26px;font:700 15px Arial;cursor:pointer">&#11015; Download / Save as PDF</button></div>';
+  const bar = `<div class="nobar" style="max-width:620px;margin:14px auto 0;text-align:center"><a href="/api/invoice/${v.id}/${c.params.tok}/pdf?dl=1" style="display:inline-block;background:#2ea31b;color:#fff;border-radius:99px;padding:12px 26px;font:700 15px Arial;text-decoration:none">&#11015; Download PDF</a></div>`;
   const page = invoiceHtml(v, await S()).replace('<html><body', '<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Invoice ' + esc(v.no) + '</title><style>@media print{.nobar{display:none!important}body{background:#fff!important}}</style></head><body').replace('<table width="100%"', bar + '<table width="100%"');
   return new Response(page, { headers: { ...HDR, 'Content-Type': 'text/html;charset=utf-8', 'Cache-Control': 'private,no-store', 'X-Robots-Tag': 'noindex' } });
+});
+R('GET', '/api/invoice/:id/:tok/pdf', async c => {
+  const v = await q1('select * from invoices where id=?', c.params.id);
+  if (!v || (await invTok(v)) !== c.params.tok) return new Response('Invoice not found', { status: 404 });
+  return pdfRes(await docPdf(v, await S()), v.no, c.url.searchParams.get('dl') === '1');
+});
+R('GET', '/api/quotation/:id/:tok/pdf', async c => {
+  const r = await q1('select * from quotations where id=?', c.params.id);
+  if (!r || (await qTok(r)) !== c.params.tok) return new Response('Quotation not found', { status: 404 });
+  return pdfRes(await docPdf(quoteView(r), await S()), r.no, c.url.searchParams.get('dl') === '1');
 });
 R('GET', '/api/products', async c => ({ products: (await q('select * from products where published=1 order by name')).map(r => pubProd(r, origin(c.req))) }));
 R('POST', '/api/quotations', async c => {
@@ -233,13 +252,15 @@ R('POST', '/api/admin/quotations/:id/duplicate', async c => {
   const id = (await run("insert into quotations(no,created,status,name,phone,email,org,type,location,delivery,install,notes,items,discount,vat_rate,source) values(?,?,'in_progress',?,?,?,?,?,?,?,?,?,?,?,?,'admin')", no, now(), r.name, r.phone, r.email, r.org, r.type, r.location, r.delivery, r.install, r.notes, JSON.stringify(items), r.discount, r.vat_rate)).lastInsertRowid;
   return { id, no };
 }, 1);
-R('GET', '/api/admin/quotations/:id/html', async c => { const r = await q1('select * from quotations where id=?', c.params.id); if (!r) throw new HE(404, 'Not found'); return { html: invoiceHtml(quoteView(r), await S()) }; }, 1);
+R('GET', '/api/admin/quotations/:id/html', async c => { const r = await q1('select * from quotations where id=?', c.params.id); if (!r) throw new HE(404, 'Not found'); const v = quoteView(r); v._link = await qPdf(r, origin(c.req)); return { html: invoiceHtml(v, await S()), link: v._link }; }, 1);
+R('GET', '/api/admin/quotations/:id/pdf', async c => { const r = await q1('select * from quotations where id=?', c.params.id); if (!r) throw new HE(404, 'Not found'); return pdfRes(await docPdf(quoteView(r), await S()), r.no, true); }, 1);
 R('POST', '/api/admin/quotations/:id/send', async c => {
   const r = await q1('select * from quotations where id=?', c.params.id); if (!r) throw new HE(404, 'Not found');
   let email = r.email; if (c.body.email) { email = cleanEmail(c.body.email); await run('update quotations set email=? where id=?', email, r.id); }
   if (!okEmail(email)) throw new HE(400, "Add the customer's email address first.");
   if (!JSON.parse(r.items).length) throw new HE(400, 'Add at least one item first.');
-  const mail = await sendMail({ to: email, kind: 'quotation', subject: `Quotation ${r.no} - NexGen Medical Supplies Limited`, html: invoiceHtml(quoteView(r), await S()) });
+  const s0 = await S(), v = quoteView(r); v._link = await qPdf(r, SITE());
+  const mail = await sendMail({ to: email, kind: 'quotation', subject: `Quotation ${r.no} - NexGen Medical Supplies Limited`, html: invoiceHtml(v, s0), attach: [{ filename: `NexGen-${r.no}.pdf`, content: b64(await docPdf(v, s0)) }] });
   if (mail.ok && r.status === 'new') await run("update quotations set status='in_progress' where id=?", r.id);
   return { mail };
 }, 1);
@@ -294,26 +315,50 @@ R('GET', '/api/admin/search', async c => {
   out.invoices = await q(`select id,no,name,org,total,pay_date from invoices where (${['no', 'qno', 'name', 'org', 'email', 'phone', 'ref', 'method'].map(co).join("||' '||")}) like ?${E_} order by id desc limit 8`, L);
   out.products = (await q(`select id,name,category,price,images from products where (${['name', 'category', 'summary'].map(co).join("||' '||")}) like ?${E_} order by name limit 8`, L)).map(r => ({ id: r.id, name: r.name, category: r.category, price: r.price, img: JSON.parse(r.images)[0] || '' }));
   out.customers = await q(`select name,org,email,phone,count(*) n from quotations where (${['name', 'org', 'email', 'phone'].map(co).join("||' '||")}) like ?${E_} group by lower(coalesce(nullif(email,''),phone)) order by max(id) desc limit 6`, L);
+  const have = new Set(out.customers.map(x => (x.email || x.phone || '').toLowerCase()));
+  for (const x of await q(`select name,org,email,phone,0 n from customers where (${['name', 'org', 'email', 'phone'].map(co).join("||' '||")}) like ?${E_} limit 6`, L)) if (!have.has((x.email || x.phone || '').toLowerCase())) out.customers.push(x);
   out.emails = await q(`select id,subject,to_addr,created from emails where (${co('subject')}||' '||${co('to_addr')}) like ?${E_} order by id desc limit 5`, L);
   return out;
 }, 1);
 
 /* admin: invoices, customers, emails */
 R('GET', '/api/admin/invoices', async () => ({ invoices: (await q('select id,no,qno,pay_date,method,name,org,email,phone,total,sent_at,status from invoices order by id desc')), currency: (await S()).currency }), 1);
-R('GET', '/api/admin/invoices/:id/html', async c => { const v = (await q1('select * from invoices where id=?', c.params.id)); if (!v) throw new HE(404, 'Not found'); const link = await invLink(v, origin(c.req)); v._link = link; return { link, html: invoiceHtml(v, (await S())).replace('cid:nexgen-logo', origin(c.req) + '/media/logo-round.png') }; }, 1);
+R('GET', '/api/admin/invoices/:id/html', async c => { const v = (await q1('select * from invoices where id=?', c.params.id)); if (!v) throw new HE(404, 'Not found'); const link = await invPdf(v, origin(c.req)); v._link = link; return { link, html: invoiceHtml(v, (await S())).replace('cid:nexgen-logo', origin(c.req) + '/media/logo-round.png') }; }, 1);
+R('GET', '/api/admin/invoices/:id/pdf', async c => { const v = await q1('select * from invoices where id=?', c.params.id); if (!v) throw new HE(404, 'Not found'); return pdfRes(await docPdf(v, await S()), v.no, true); }, 1);
 R('POST', '/api/admin/invoices/:id/resend', async c => { const v = (await q1('select * from invoices where id=?', c.params.id)); if (!v) throw new HE(404, 'Not found'); if (c.body.email) { const e = cleanEmail(c.body.email); (await run('update invoices set email=? where id=?', e, v.id)); v.email = e; } return { mail: await sendInvoice(v) }; }, 1);
 R('DELETE', '/api/admin/invoices/:id', async c => { await run("update quotations set invoice_id=null,status='in_progress' where invoice_id=?", c.params.id); await run('delete from invoices where id=?', c.params.id); return { ok: true }; }, 1);
 R('DELETE', '/api/admin/invoices', async () => { await run("update quotations set invoice_id=null,status='in_progress' where invoice_id is not null"); return { ok: true, n: (await run('delete from invoices')).changes }; }, 1);
+const dig = s => String(s || '').replace(/\D/g, '').slice(-9);
+const sameC = (c, r) => !!((c.email && r.email && String(c.email).toLowerCase() === String(r.email).toLowerCase()) || (dig(c.phone).length >= 7 && dig(c.phone) === dig(r.phone)));
+const custIn = b => { const name = cl(b.name, 120); if (!name) throw new HE(400, 'Customer name is required.'); return { name, phone: cl(b.phone, 40), email: b.email ? cleanEmail(b.email) : '', org: cl(b.org, 160), location: cl(b.location, 120), notes: cl(b.notes, 1000) }; };
+const dupCust = async (c, selfId) => { for (const o of await q('select * from customers')) if (o.id !== selfId && sameC(c, o)) throw new HE(409, 'Another customer already has that email or phone number (' + o.name + ').'); };
+const propagate = async (old, c) => {
+  if (!old || (!old.email && !dig(old.phone))) return;
+  for (const r of await q('select id,email,phone from quotations')) if (sameC(old, r)) await run('update quotations set name=?,phone=?,email=?,org=?,location=? where id=?', c.name, c.phone, c.email, c.org, c.location, r.id);
+  for (const v of await q('select id,email,phone from invoices')) if (sameC(old, v)) await run('update invoices set phone=?,email=? where id=?', c.phone, c.email || v.email, v.id);
+};
+R('POST', '/api/admin/customers', async c => { const n = custIn(c.body); await dupCust(n, 0); const id = (await run('insert into customers(name,phone,email,org,location,notes,created,updated) values(?,?,?,?,?,?,?,?)', n.name, n.phone, n.email, n.org, n.location, n.notes, now(), now())).lastInsertRowid; if (c.body.match) await propagate({ email: cl(c.body.match.email, 120), phone: cl(c.body.match.phone, 40) }, n); return { id }; }, 1);
+R('PUT', '/api/admin/customers/:id', async c => { const o = await q1('select * from customers where id=?', c.params.id); if (!o) throw new HE(404, 'Not found'); const n = custIn(c.body); await dupCust(n, o.id); await run('update customers set name=?,phone=?,email=?,org=?,location=?,notes=?,updated=? where id=?', n.name, n.phone, n.email, n.org, n.location, n.notes, now(), o.id); await propagate(o, n); return { ok: true }; }, 1);
 R('DELETE', '/api/admin/customers', async c => {
   const u = c.url.searchParams;
-  if (u.get('all') === '1') { await run('delete from quotations'); await run('delete from invoices'); await gcFiles(); return { ok: true }; }
-  const email = cl(u.get('email'), 120).toLowerCase(), phone = cl(u.get('phone'), 40);
+  if (u.get('all') === '1') { await run('delete from customers'); await run('delete from quotations'); await run('delete from invoices'); await gcFiles(); return { ok: true }; }
+  const email = cl(u.get('email'), 120).toLowerCase(), phone = cl(u.get('phone'), 40), id = parseInt(u.get('id'));
+  if (id) await run('delete from customers where id=?', id);
   if (email) { await run('delete from quotations where lower(email)=?', email); await run('delete from invoices where lower(email)=?', email); }
   else if (phone) { await run("delete from quotations where phone=? and coalesce(email,'')=''", phone); await run("delete from invoices where phone=? and coalesce(email,'')=''", phone); }
-  else throw new HE(400, 'Customer not specified.');
+  else if (!id) throw new HE(400, 'Customer not specified.');
   await gcFiles(); return { ok: true };
 }, 1);
-R('GET', '/api/admin/customers', async () => { const m = new Map(); for (const r of (await q('select * from quotations order by id'))) { const k = (r.email || r.phone).toLowerCase(), o = m.get(k) || { name: '', org: '', email: '', phone: '', quotes: 0, paid: 0, last: '' }; Object.assign(o, { name: r.name, org: r.org || o.org, email: r.email, phone: r.phone, last: r.created }); o.quotes++; m.set(k, o); } for (const v of (await q('select email,total from invoices'))) { const o = m.get((v.email || '').toLowerCase()); if (o) o.paid += v.total; } return { customers: [...m.values()].sort((a, b) => b.last.localeCompare(a.last)), currency: (await S()).currency }; }, 1);
+R('GET', '/api/admin/customers', async () => {
+  const list = (await q('select * from customers order by id')).map(c => ({ ...c, quotes: 0, paid: 0, last: c.updated || c.created || '' })), m = new Map(), inv = await q('select email,phone,total from invoices');
+  for (const r of (await q('select * from quotations order by id'))) {
+    const t = list.find(c => sameC(c, r)); if (t) { t.quotes++; if (r.created > t.last) t.last = r.created; continue; }
+    const k = (r.email || r.phone).toLowerCase(), o = m.get(k) || { id: null, name: '', org: '', email: '', phone: '', location: '', notes: '', quotes: 0, paid: 0, last: '' };
+    Object.assign(o, { name: r.name, org: r.org || o.org, location: r.location || o.location, email: r.email, phone: r.phone, last: r.created }); o.quotes++; m.set(k, o);
+  }
+  for (const v of inv) { const t = list.find(c => sameC(c, v)); if (t) { t.paid += v.total; continue; } const o = m.get((v.email || '').toLowerCase()); if (o) o.paid += v.total; }
+  return { customers: [...list, ...m.values()].sort((a, b) => String(b.last).localeCompare(String(a.last))), currency: (await S()).currency };
+}, 1);
 R('GET', '/api/admin/emails', async () => ({ emails: (await q('select id,created,to_addr,subject,kind,status,error from emails order by id desc limit 200')) }), 1);
 R('DELETE', '/api/admin/emails', async () => ({ ok: true, n: (await run('delete from emails')).changes }), 1);
 R('DELETE', '/api/admin/emails/:id', async c => { await run('delete from emails where id=?', c.params.id); return { ok: true }; }, 1);
