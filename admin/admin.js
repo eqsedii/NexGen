@@ -8,6 +8,7 @@ const dt = s => s ? new Date(s.length === 10 ? s + 'T00:00' : s).toLocaleDateStr
 const src = u => /^https?:|^\//.test(u) ? u : '/' + u;
 const wipe = what => { const t = prompt(`This permanently deletes ${what}. It cannot be undone.\n\nType DELETE to confirm:`); if (t === null) return false; if (t.trim().toUpperCase() !== 'DELETE') { toast('Nothing was deleted. You must type DELETE.', 1); return false; } return true; };
 const DB_ = (cls, attr, v, label = '🗑') => `<button class="btn s d ${cls}" ${attr}="${esc(v)}" aria-label="Delete" title="Delete">${label}</button>`;
+const _st = document.createElement('style'); _st.textContent = `.pk{border:1.5px solid var(--ln);border-radius:14px;padding:10px;background:#f8faff;margin-bottom:12px}.pkb{display:flex;align-items:center;gap:8px;background:#fff;border:1.5px solid var(--blue);border-radius:12px;padding:2px 10px}.pkb input{border:0!important;outline:0!important;flex:1;font-size:15px;padding:11px 4px;background:transparent;min-width:0;box-shadow:none!important}.pkb .x{border:0;background:#e8eefb;border-radius:50%;width:26px;height:26px;cursor:pointer}.pkc{display:flex;gap:6px;overflow-x:auto;padding:8px 0 4px}.pkc button{flex:none;border:1px solid var(--ln);background:#fff;border-radius:99px;padding:5px 12px;font-size:12px;font-weight:600;color:var(--navy);cursor:pointer}.pkc button.on{background:var(--navy);color:#fff;border-color:var(--navy)}.pkr{max-height:340px;overflow:auto;margin-top:6px}.pkr .pr{display:flex;align-items:center;gap:10px;padding:8px;border-radius:10px;cursor:pointer;background:#fff;border:1px solid var(--ln);margin-bottom:6px}.pkr .pr:hover{border-color:var(--blue)}.pkr .th{flex:0 0 42px;height:42px;border-radius:8px;background:#eef2fa center/cover;display:grid;place-items:center}.pkr .pm{flex:1;min-width:0}.pkr .pm b{display:block;font-size:13px;word-break:break-word}.pkr .pm span{font-size:12px;color:var(--mu)}.pkr .ad{flex:none;background:var(--green);color:#fff;border-radius:99px;padding:6px 12px;font-weight:700;font-size:12px}.pkr .cu{border-style:dashed;background:#fffdf3}.pkr mark{background:#fff3b0;border-radius:3px;padding:0}.it{grid-template-columns:24px 44px 1fr auto!important}.ith{width:44px;height:44px;border-radius:10px;background:#eef2fa center/cover;display:grid;place-items:center;font-size:18px}.itn input{width:100%;box-sizing:border-box}.it.np{box-shadow:inset 3px 0 0 var(--amber);padding-left:6px}.it.flash{animation:flsh 1.4s}@keyframes flsh{0%{background:#d9f7d2}100%{background:transparent}}.qs{display:flex;align-items:center;gap:4px}.qs button{width:34px;height:34px;border-radius:50%;border:1.5px solid var(--navy);background:#fff;font-size:18px;font-weight:700;cursor:pointer;color:var(--navy);padding:0}.qs input{width:64px;text-align:center}.qbar{position:sticky;bottom:0;z-index:20;display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:#fff;border:1px solid var(--ln);border-radius:16px;padding:12px 16px;box-shadow:0 -6px 20px rgba(8,31,92,.14);margin-top:8px}.qbar small{display:block;color:var(--mu);font-size:11px}.qbar b{font-size:20px;color:var(--navy)}.stp{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%;background:var(--navy);color:#fff;font-size:13px;margin-right:8px}.rv{border:1px solid var(--ln);border-radius:12px;padding:10px;margin-bottom:8px}.rv.warn{border-color:var(--amber);background:#fffaf0}.rv .rq{width:70px}.sg{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}`; document.head.appendChild(_st);
 const SRC = { website: '🌐 Website', admin: '🧑‍💼 Admin', upload: '📎 Upload' };
 const lazy = u => new Promise((ok, no) => { if (document.querySelector(`script[src="${u}"]`)) return ok(); const s = document.createElement('script'); s.src = u; s.onload = ok; s.onerror = () => no(new Error('Could not load the file reader. Check your internet connection.')); document.head.appendChild(s); });
 const CDN = 'https://cdnjs.cloudflare.com/ajax/libs/';
@@ -24,48 +25,116 @@ async function fileText(file) {
   return new TextDecoder().decode(buf);
 }
 const b64 = file => new Promise(ok => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.readAsDataURL(file); });
-const STOP = new Set(['the', 'and', 'for', 'with', 'of', 'a', 'an', 'to', 'in', 'pcs', 'pc', 'set']);
-const toks = s => String(s).toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter(w => w.length > 1 && !STOP.has(w));
-function parseList(text) {
-  const prods = (S.prods || []).map(p => ({ p, t: new Set(toks(p.name + ' ' + p.category)) })), out = [];
+const norm = s => String(s || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9 ]+/g, ' ').replace(/\bbp\b/g, 'blood pressure').replace(/\bwheel chair/g, 'wheelchair').replace(/\s+/g, ' ').trim();
+const STOP = new Set(['the', 'and', 'for', 'with', 'of', 'a', 'an', 'to', 'in', 'pcs', 'pc', 'set', 'size']);
+const stem = w => w.length > 3 && w.endsWith('s') ? w.slice(0, -1) : w;
+const toks = s => norm(s).split(' ').filter(w => w.length > 1 && !STOP.has(w)).map(stem);
+let PXI, PXS;
+const pidx = () => { const ps = S.prods || []; if (!PXI || PXS !== ps) { PXI = ps.map(p => ({ p, n: norm(p.name), c: norm(p.category), s: norm(p.summary || ''), w: toks(p.name) })); PXS = ps; } return PXI; };
+function searchProds(q, cat, lim = 40) {
+  const t = norm(q).split(' ').filter(Boolean).map(stem), L = pidx().filter(x => !cat || x.p.category === cat);
+  if (!t.length) return L.map(x => x.p).sort((a, b) => a.name.localeCompare(b.name)).slice(0, lim);
+  const full = norm(q), R = [];
+  for (const x of L) { const hay = x.n + ' ' + x.c + ' ' + x.s; let sc = 0, ok = true;
+    for (const w of t) { if (!hay.includes(w)) { ok = false; break; } sc += x.n.split(' ').some(v => v.startsWith(w)) ? 3 : x.n.includes(w) ? 2 : x.c.includes(w) ? 1 : .5; }
+    if (!ok) continue; if (x.n.startsWith(full)) sc += 3; else if (x.n.includes(full)) sc += 2; R.push([sc, x]); }
+  if (!R.length && full.length > 3) { const bg = s => { const a = new Set(); for (let i = 0; i < s.length - 1; i++) a.add(s.slice(i, i + 2)); return a; }, B = bg(full.replace(/ /g, '')); for (const x of L) { let d = 0; for (const wd of x.n.split(' ')) { if (wd.length < 3) continue; const A = bg(wd); let k = 0; B.forEach(g => A.has(g) && k++); d = Math.max(d, 2 * k / (A.size + B.size || 1)); } if (d >= .55) R.push([d, x]); } }
+  return R.sort((a, b) => b[0] - a[0] || a[1].p.name.localeCompare(b[1].p.name)).slice(0, lim).map(r => r[1].p);
+}
+function rank(name) {
+  const A = new Set(toks(name)); if (!A.size) return [];
+  const nA = [...A].filter(w => /\d/.test(w)), out = [];
+  for (const x of pidx()) { const B = new Set(x.w); if (!B.size) continue; let k = 0;
+    A.forEach(w => { if (B.has(w)) k++; else for (const b of B) if (b.length > 3 && w.length > 3 && (b.startsWith(w) || w.startsWith(b))) { k += .7; break; } });
+    let sc = .65 * (k / A.size) + .35 * (k / B.size); if (nA.length) sc += nA.every(w => B.has(w)) ? .1 : -.25;
+    if (sc > 0) out.push({ p: x.p, score: Math.max(0, Math.min(1, sc)) }); }
+  return out.sort((a, b) => b.score - a.score).slice(0, 5);
+}
+function parseLines(text) {
+  const out = [];
   for (const raw of String(text).split(/\r?\n/)) {
-    let l = raw.replace(/\t/g, ' ').trim(); if (l.length < 3) continue;
+    let l = raw.replace(/\t/g, ' ').trim(); if (l.length < 3) continue; const orig = l;
     l = l.replace(/^\s*(?:\d{1,3}\s*[.)]\s+|[-•*·▪●]\s*)/, '');
     if (/^(item|description|qty|quantity|s\/?n|no\b|total|sub\s*total|vat|date|page|tel|phone|email|address|dear|regards|thank|kind|yours|please|quotation|request|ref|from|to)\b/i.test(l)) continue;
     l = l.replace(/(?:ksh|kes)\.?\s*[\d,.]+/gi, ' ').replace(/\d{1,3}(?:,\d{3})+(?:\.\d+)?/g, ' ').replace(/@\s*[\d.]*/g, ' ');
     let qty = 0, m;
-    if ((m = l.match(/(?:^|\s)(\d{1,4})\s*(?:x|×|pcs|pc|pieces|units|unit|nos|boxes|box|packs|pack|pairs|pair|rolls|roll|sets|set|cartons|carton)\b\.?/i))) { qty = +m[1]; l = l.replace(m[0], ' '); }
-    else if ((m = l.match(/\b(?:x|×|qty:?|quantity:?)\s*(\d{1,4})\b/i))) { qty = +m[1]; l = l.replace(m[0], ' '); }
+    const idx = () => { l = l.replace(/^\d{1,3}\s+(?=[A-Za-z])/, ''); };
+    if ((m = l.match(/(?:^|\s)(\d{1,4})\s*(?:x|×|pcs|pc|pieces|units|unit|nos|boxes|box|packs|pack|pairs|pair|rolls|roll|sets|set|cartons|carton)\b\.?/i))) { qty = +m[1]; l = l.replace(m[0], ' '); idx(); }
+    else if ((m = l.match(/(?:^|\s)(?:x\s+|×\s*|x(?=\d{1,2}\b)|qty:?\s*|quantity:?\s*)(\d{1,4})\b/i))) { qty = +m[1]; l = l.replace(m[0], ' '); idx(); }
     else { const lead = l.match(/^(\d{1,4})\s+(?=[A-Za-z])/), trail = l.match(/\s(\d{1,4})\s*$/); if (trail) { qty = +trail[1]; l = l.replace(/\s\d{1,4}\s*$/, ''); if (lead) l = l.replace(/^\d{1,4}\s+/, ''); } else if (lead) { qty = +lead[1]; l = l.replace(/^\d{1,4}\s+/, ''); } }
     const name = l.replace(/\s+/g, ' ').replace(/^[\s\-–:,;|.]+|[\s\-–:,;|.]+$/g, '');
     if ((name.match(/[A-Za-z]/g) || []).length < 3) continue;
-    const t = new Set(toks(name)); let best = null, bs = 0;
-    for (const x of prods) { let k = 0; t.forEach(w => { if (x.t.has(w)) k++; }); const sc = t.size && x.t.size ? 2 * k / (t.size + x.t.size) : 0; if (sc > bs) { bs = sc; best = x.p; } }
-    out.push(bs >= 0.5 ? { pid: best.id, name: best.name, qty: qty || 1, price: best.price || 0, bought: true, matched: 1 } : { pid: '', name, qty: qty || 1, price: 0, bought: true });
-    if (out.length >= 60) break;
+    out.push({ raw: orig, name, qty: Math.max(1, qty || 1) }); if (out.length >= 80) break;
   }
   return out;
 }
+const pkUse = () => { try { return JSON.parse(localStorage.getItem('ngpu') || '{}'); } catch { return {}; } };
+const pkBump = id => { try { const u = pkUse(); u[id] = (u[id] || 0) + 1; localStorage.setItem('ngpu', JSON.stringify(u)); } catch { } };
+const hl = (t, q) => { let h = esc(t); for (const w of norm(q).split(' ').filter(x => x.length > 1 && !['amp', 'quot', 'lt', 'gt'].includes(x))) h = h.replace(new RegExp('(' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ')', 'ig'), '<mark>$1</mark>'); return h; };
+function picker(host, onPick, o = {}) {
+  const prods = S.prods || [], cats = [...new Set(prods.map(p => p.category))].sort(); let cat = '', q = '';
+  host.innerHTML = `<div class="pk"><div class="pkb"><span>🔍</span><input type="search" placeholder="Search ${prods.length} products: name, model, category…" autocomplete="off" enterkeyhint="search"><button type="button" class="x hide" aria-label="Clear">✕</button></div><div class="pkc"><button type="button" data-c="" class="on">All</button>${cats.map(c => `<button type="button" data-c="${esc(c)}">${esc(c)}</button>`).join('')}</div><div class="pkr"></div></div>`;
+  const inp = $('input', host), res = $('.pkr', host), clr = $('.x', host);
+  const row = p => `<div class="pr" data-p="${esc(p.id)}"><div class="th" style="${p.images[0] ? `background-image:url('${esc(src(p.images[0]))}')` : ''}">${p.images[0] ? '' : '📦'}</div><div class="pm"><b>${hl(p.name, q)}</b><span>${esc(p.category)} · ${p.price ? f0(p.price) : 'No price'}${p.stock === 'out_of_stock' ? ' · ❌ out of stock' : ''}</span></div><span class="ad">＋ Add</span></div>`;
+  let hits = [];
+  const draw = () => {
+    hits = q || cat ? searchProds(q, cat, 40) : []; let h = '';
+    if (!q && !cat) { const u = pkUse(), fr = prods.filter(p => u[p.id]).sort((a, b) => u[b.id] - u[a.id]).slice(0, 6); h = fr.length ? `<div class="sm mu" style="margin:6px 2px">⭐ Frequently used</div>` + fr.map(row).join('') : `<div class="sm mu" style="padding:8px 2px">Type a name or model, or pick a category above.</div>`; hits = fr; }
+    else h = (hits.length ? hits.map(row).join('') : `<div class="sm mu" style="padding:8px 2px">No product found${q ? ' for “' + esc(q) + '”' : ''}.</div>`) + (hits.length >= 40 ? '<div class="sm mu" style="padding:4px 2px">Showing the first 40. Type more to narrow.</div>' : '');
+    if (q.trim().length > 1 && !o.nocustom) h += `<div class="pr cu" data-x="1"><div class="th">➕</div><div class="pm"><b>Add “${esc(q.trim())}” as a custom item</b><span>Not in your products. Set the price after adding.</span></div><span class="ad">＋ Add</span></div>`;
+    res.innerHTML = h; clr.classList.toggle('hide', !q);
+  };
+  const pick = r => { if (r.dataset.x) onPick(null, q.trim()); else { const p = prods.find(x => x.id === r.dataset.p); if (!p) return; pkBump(p.id); onPick(p); } const a = $('.ad', r); a.textContent = '✓ Added'; setTimeout(() => { if (a.isConnected) a.textContent = '＋ Add'; }, 900); };
+  inp.oninput = () => { q = inp.value; draw(); };
+  inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); const r = $('.pr', res); if (r && (hits.length || r.dataset.x)) pick(r); } };
+  clr.onclick = () => { inp.value = q = ''; draw(); inp.focus(); };
+  $('.pkc', host).onclick = e => { const b = e.target.closest('button'); if (!b) return; cat = b.dataset.c; $$('.pkc button', host).forEach(x => x.classList.toggle('on', x === b)); draw(); };
+  res.onclick = e => { const r = e.target.closest('.pr'); if (r) pick(r); };
+  draw(); if (o.focus) inp.focus();
+}
+let touch = () => { };
 async function newQ() {
-  const m = modal(`<h2>➕ New quotation</h2><p class="mu sm">Enter the customer, then add products from your shop or your own items on the next page.</p><div class="grid2"><label class="f">Customer name *<input id="nq_n"></label><label class="f">Phone / WhatsApp<input id="nq_p"></label><label class="f">Email<input id="nq_e" type="email"></label><label class="f">Organisation<input id="nq_o"></label><label class="f">Location<input id="nq_l"></label></div><label class="f">Notes<textarea id="nq_m" rows="2"></textarea></label><div class="row"><button class="btn g" id="nq_go">Create &amp; add items</button><button class="btn o" data-close>Cancel</button></div>`);
+  let cu = []; try { cu = (await api('/admin/customers')).customers; } catch { }
+  const m = modal(`<h2>➕ New quotation</h2><p class="mu sm">Start typing a name: existing customers are suggested and filled in for you. Next you add products by searching.</p><div class="grid2"><label class="f">Customer name *<input id="nq_n" list="nq_dl" autocomplete="off"><datalist id="nq_dl">${cu.map(c => `<option value="${esc(c.name)}">${esc(c.org || c.phone || '')}</option>`).join('')}</datalist></label><label class="f">Phone / WhatsApp<input id="nq_p"></label><label class="f">Email<input id="nq_e" type="email"></label><label class="f">Organisation<input id="nq_o"></label><label class="f">Location<input id="nq_l"></label></div><label class="f">Notes<textarea id="nq_m" rows="2"></textarea></label><div class="row"><button class="btn g" id="nq_go">Create &amp; add items</button><button class="btn o" data-close>Cancel</button></div>`);
+  m.$('#nq_n').onchange = e => { const c = cu.find(x => x.name.toLowerCase() === e.target.value.trim().toLowerCase()); if (c) { if (!m.$('#nq_p').value) m.$('#nq_p').value = c.phone || ''; if (!m.$('#nq_e').value) m.$('#nq_e').value = c.email || ''; if (!m.$('#nq_o').value) m.$('#nq_o').value = c.org || ''; } };
   m.$('#nq_go').onclick = async e => { e.target.disabled = true; try { const r = await api('/admin/quotations', { body: { name: m.$('#nq_n').value, phone: m.$('#nq_p').value, email: m.$('#nq_e').value, org: m.$('#nq_o').value, location: m.$('#nq_l').value, notes: m.$('#nq_m').value, source: 'admin' } }); m.close(); location.hash = '#/quotations/' + r.id; } catch (x) { toast(x.message, 1); e.target.disabled = false; } };
 }
-async function listModal() {
-  if (!S.prods) S.prods = (await api('/admin/products')).products; let file = null;
-  const m = modal(`<h2>📎 Client list → quotation</h2><p class="mu sm">Upload the client's PDF or Word list (max 1.4 MB), or paste it. Items are read and matched to your products. You can edit everything afterwards.</p><label class="drop"><input type="file" id="lf" accept=".pdf,.docx,.txt,.csv" class="hide">📄 Tap to choose a PDF / Word file</label><div id="lnote" class="sm mu" style="margin:6px 0"></div><label class="f">Items (one per line, e.g. 5 x Hospital bed)<textarea id="lt" rows="7"></textarea></label><div class="grid2"><label class="f">Customer name *<input id="l_n"></label><label class="f">Phone<input id="l_p"></label><label class="f">Email<input id="l_e" type="email"></label><label class="f">Organisation<input id="l_o"></label></div><div class="row"><button class="btn g" id="lgo">Create quotation</button><button class="btn o" data-close>Cancel</button></div>`);
-  m.$('#lf').onchange = async e => {
-    const f = e.target.files[0]; if (!f) return; if (f.size > 1.4e6) { e.target.value = ''; return toast('File is too big (max 1.4 MB).', 1); }
-    m.$('#lnote').textContent = 'Reading ' + f.name + '…';
-    try { const tx = await fileText(f), it = parseList(tx); file = /\.(pdf|docx)$/i.test(f.name) ? f : null;
-      if (it.length) { m.$('#lt').value = it.map(i => i.qty + ' x ' + i.name).join('\n'); m.$('#lnote').textContent = `✅ ${it.length} line(s) read, ${it.filter(i => i.matched).length} matched to your products. Check them below.`; }
-      else { m.$('#lt').value = tx.trim().slice(0, 3000); m.$('#lnote').textContent = tx.trim() ? 'No clear items found. Edit the text below into one item per line.' : 'No text found (scanned file?). The file will still be attached; type the items below.'; }
-    } catch (x) { m.$('#lnote').textContent = ''; toast(x.message, 1); }
+async function importList(o = {}) {
+  if (!S.prods) S.prods = (await api('/admin/products')).products;
+  let file = o.file || null, rows = [], cu = []; if (o.mode === 'new') { try { cu = (await api('/admin/customers')).customers; } catch { } }
+  const m = modal('<div id="imb"></div>', true), box = m.$('#imb');
+  const step1 = txt => {
+    box.innerHTML = `<h2>📋 Add items from a list</h2><p class="mu sm">Upload a PDF or Word file (max 1.4 MB) or paste the list. You review every line before anything is added.</p><label class="drop"><input type="file" id="lf" accept=".pdf,.docx,.txt,.csv" class="hide">📄 Tap to choose a PDF or Word file</label><div id="lnote" class="sm mu" style="margin:6px 0"></div><label class="f">…or paste the list (one item per line, e.g. 5 x Hospital bed)<textarea id="lt" rows="6">${esc(txt || '')}</textarea></label><div class="row"><button class="btn g" id="lrd">Read list</button><button class="btn o" data-close>Cancel</button></div>`;
+    m.$('#lf').onchange = async e => { const f = e.target.files[0]; if (!f) return; if (f.size > 1.4e6) { e.target.value = ''; return toast('File is too big (max 1.4 MB).', 1); } m.$('#lnote').textContent = 'Reading ' + f.name + '…';
+      try { const tx = await fileText(f); file = /\.(pdf|docx)$/i.test(f.name) ? f : null; m.$('#lt').value = tx.trim(); m.$('#lnote').textContent = tx.trim() ? '✅ File read. Press “Read list”.' : 'No text found (scanned file?). It will still be attached; type the items below.'; } catch (x) { m.$('#lnote').textContent = ''; toast(x.message, 1); } };
+    m.$('#lrd').onclick = () => { const L = parseLines(m.$('#lt').value); if (!L.length) return toast('No item lines found. Put one item per line.', 1); rows = L.map(l => { const c = rank(l.name), b = c[0], s = c[1], auto = b && b.score >= .78 && (!s || b.score - s.score >= .1); return { raw: l.raw, name: l.name, qty: l.qty, cands: c.filter(x => x.score >= .3).slice(0, 3), pick: auto ? b.p : null, custom: false }; }); step2(); };
   };
-  m.$('#lgo').onclick = async e => {
-    const name = m.$('#l_n').value.trim(); if (!name) return toast('Enter the customer name.', 1); e.target.disabled = true;
-    try { const body = { name, phone: m.$('#l_p').value, email: m.$('#l_e').value, org: m.$('#l_o').value, source: 'upload', items: parseList(m.$('#lt').value) }; if (file) body.file = { name: file.name, data: await b64(file) };
-      const r = await api('/admin/quotations', { body }); m.close(); toast('Quotation created. Check the items.'); location.hash = '#/quotations/' + r.id; } catch (x) { toast(x.message, 1); e.target.disabled = false; }
+  const rowH = (r, i) => `<div class="rv ${r.pick || r.custom ? '' : 'warn'}" data-i="${i}"><div class="row" style="gap:8px"><input class="rq" type="number" min="1" value="${r.qty}" data-rq aria-label="Quantity"><span style="flex:1;font-size:13px">“${esc(r.raw)}”</span><button class="btn s d" data-rx aria-label="Remove line">✕</button></div><div style="margin-top:8px;font-size:13px">${r.pick ? `✅ <b>${esc(r.pick.name)}</b> <span class="mu">· ${r.pick.price ? f0(r.pick.price) : 'no price'}</span> <button class="btn s o" data-rc>Change</button>` : r.custom ? `📝 Custom item: <b>${esc(r.name)}</b> <button class="btn s o" data-rc>Change</button>` : '⚠ No sure match. Pick the right product:'}</div>${r.pick || r.custom ? '' : `<div class="sg">${r.cands.map(c => `<button class="btn s o" data-rs="${esc(c.p.id)}">${esc(c.p.name)}</button>`).join('')}<button class="btn s" data-rc>🔍 Search</button><button class="btn s o" data-rk>Keep as typed</button></div>`}<div class="rvp"></div></div>`;
+  const step2 = () => {
+    const ok = rows.filter(r => r.pick).length, bad = rows.filter(r => !r.pick && !r.custom).length;
+    const top = o.mode === 'new' ? `<div class="grid2"><label class="f">Customer name *<input id="l_n" list="l_dl" autocomplete="off"><datalist id="l_dl">${cu.map(c => `<option value="${esc(c.name)}">`).join('')}</datalist></label><label class="f">Phone<input id="l_p"></label><label class="f">Email<input id="l_e" type="email"></label><label class="f">Organisation<input id="l_o"></label></div>` : '';
+    const keep = o.mode === 'new' && box.querySelector('#l_n') ? ['l_n', 'l_p', 'l_e', 'l_o'].map(k => m.$('#' + k).value) : [];
+    box.innerHTML = `<div class="row" style="margin-bottom:6px"><h2>Review the list</h2><span class="sp"></span><button class="btn s o" id="lbk">← Back</button></div><p class="sm" style="margin:0 0 10px">${rows.length} lines · ✅ ${ok} matched · ⚠ ${bad} need a look <span class="mu">(unresolved lines are added as custom items)</span></p>${top}<div id="rvl">${rows.map(rowH).join('')}</div><div class="row" style="margin-top:10px"><button class="btn g" id="lgo" ${rows.length ? '' : 'disabled'}>${o.mode === 'new' ? 'Create quotation' : 'Add ' + rows.length + ' item' + (rows.length === 1 ? '' : 's')}</button><button class="btn o" data-close>Cancel</button></div>`;
+    keep.forEach((v, k) => m.$('#' + ['l_n', 'l_p', 'l_e', 'l_o'][k]).value = v);
+    const ln = m.$('#l_n'); if (ln) ln.onchange = e => { const c = cu.find(x => x.name.toLowerCase() === e.target.value.trim().toLowerCase()); if (c) { if (!m.$('#l_p').value) m.$('#l_p').value = c.phone || ''; if (!m.$('#l_e').value) m.$('#l_e').value = c.email || ''; if (!m.$('#l_o').value) m.$('#l_o').value = c.org || ''; } };
+    m.$('#lbk').onclick = () => step1(m.$('#lt') ? m.$('#lt').value : rows.map(r => r.qty + ' x ' + r.name).join('\n'));
   };
+  box.onclick = async e => {
+    const rv = e.target.closest('.rv'), r = rv && rows[+rv.dataset.i], t = e.target.closest('button'); if (!t) return;
+    if (t.dataset.rx !== undefined) { rows.splice(+rv.dataset.i, 1); step2(); }
+    else if (t.dataset.rs) { r.pick = S.prods.find(p => p.id === t.dataset.rs); step2(); }
+    else if (t.dataset.rk !== undefined) { r.custom = true; step2(); }
+    else if (t.dataset.rc !== undefined) { const h = $('.rvp', rv); picker(h, (p, tx) => { if (p) { r.pick = p; r.custom = false; } else { r.pick = null; r.custom = true; r.name = tx; } step2(); }, { focus: 1 }); }
+    else if (t.id === 'lgo') {
+      const items = rows.map(r => r.pick ? { pid: r.pick.id, name: r.pick.name, qty: r.qty, price: r.pick.price || 0, bought: true } : { pid: '', name: r.name, qty: r.qty, price: 0, bought: true });
+      if (o.mode !== 'new') { Q.items.push(...items); drawItems(); touch(); m.close(); return toast(items.length + ' item(s) added. Check the prices.'); }
+      const name = m.$('#l_n').value.trim(); if (!name) return toast('Enter the customer name.', 1); t.disabled = true;
+      try { const body = { name, phone: m.$('#l_p').value, email: m.$('#l_e').value, org: m.$('#l_o').value, source: 'upload', items }; if (file) body.file = { name: file.name, data: await b64(file) };
+        const x = await api('/admin/quotations', { body }); m.close(); toast('Quotation created. Check the prices.'); location.hash = '#/quotations/' + x.id; } catch (x) { toast(x.message, 1); t.disabled = false; }
+    }
+  };
+  box.oninput = e => { const rv = e.target.closest('.rv'); if (rv && e.target.dataset.rq !== undefined) rows[+rv.dataset.i].qty = Math.max(1, parseInt(e.target.value) || 1); };
+  if (o.text) { rows = parseLines(o.text).map(l => { const c = rank(l.name), b = c[0], s = c[1], auto = b && b.score >= .78 && (!s || b.score - s.score >= .1); return { raw: l.raw, name: l.name, qty: l.qty, cands: c.filter(x => x.score >= .3).slice(0, 3), pick: auto ? b.p : null, custom: false }; }); if (rows.length) step2(); else { step1(o.text); toast('No clear item lines found. Edit the text.', 1); } } else step1();
 }
 let FM;
 async function qDoc() { try { await saveQ(true); const h = await api(`/admin/quotations/${Q.id}/html`); const m = modal(`<div class="row" style="margin-bottom:10px"><h2>${esc(Q.no)}</h2><span class="sp"></span><button class="btn s o" id="ip">🖨️ Print / PDF</button><button class="btn s o" data-close>Close</button></div><iframe id="if" title="Quotation"></iframe>`, true); m.$('#if').srcdoc = h.html; m.$('#ip').onclick = () => { const w = m.$('#if').contentWindow; w.focus(); w.print(); }; } catch (x) { toast(x.message, 1); } }
@@ -77,9 +146,7 @@ async function qDup() { try { const r = await api(`/admin/quotations/${Q.id}/dup
 async function qFile(read) {
   try { const f = await api(`/admin/quotations/${Q.id}/file`), blob = new Blob([Uint8Array.from(atob(f.data), c => c.charCodeAt(0))], { type: f.type });
     if (!read) { const l = document.createElement('a'); l.href = URL.createObjectURL(blob); l.download = f.name; l.click(); return; }
-    toast('Reading the file…'); const it = parseList(await fileText(new File([blob], f.name, { type: f.type })));
-    if (!it.length) return toast('No clear item lines found. Open the file and add the items yourself.', 1);
-    Q.items.push(...it); drawItems(); toast(it.length + ' item(s) added (' + it.filter(i => i.matched).length + ' matched). Check them, then Save.');
+    toast('Reading the file…'); await importList({ mode: 'append', text: await fileText(new File([blob], f.name, { type: f.type })) });
   } catch (x) { toast(x.message, 1); }
 }
 const ST = { new: 'New', in_progress: 'In progress', paid: 'Paid', cancelled: 'Cancelled' };
@@ -193,7 +260,7 @@ async function quotes() {
   $('#mn').onclick = async e => {
     const x = e.target.closest('[data-qd]'), all = e.target.closest('#qall');
     if (e.target.closest('#qnew')) return newQ();
-    if (e.target.closest('#qup')) return listModal().catch(er => toast(er.message, 1));
+    if (e.target.closest('#qup')) return importList({ mode: 'new' }).catch(er => toast(er.message, 1));
     try {
       if (x && confirm('Delete this quotation request permanently? Any invoice for it is kept (delete it under Invoices).')) { await api('/admin/quotations/' + x.dataset.qd, { method: 'DELETE' }); d.quotations = d.quotations.filter(r => r.id != x.dataset.qd); draw(); toast('Deleted'); }
       else if (all && wipe('ALL ' + d.quotations.length + ' quotation requests (invoices are kept)')) { await api('/admin/quotations', { method: 'DELETE' }); d.quotations = []; draw(); toast('All quotations deleted'); }
@@ -205,53 +272,69 @@ let Q, INV;
 async function quote(id) {
   const d = await api('/admin/quotations/' + id); S.cur = d.currency; Q = d.quotation; INV = d.invoice; FM = d.file; const lock = !!INV;
   if (!S.prods) S.prods = (await api('/admin/products')).products;
-  const v = k => esc(Q[k] || ''), dis = lock ? 'disabled' : '';
-  $('#mn').innerHTML = `<div class="ph"><a href="#/quotations">← Back</a><h1>${esc(Q.no)}</h1><span class="chip ${Q.status}">${ST[Q.status]}</span><span class="sp"></span><span class="mu sm">${dt(Q.created)}</span></div>
+  const v = k => esc(Q[k] || ''), dis = lock ? 'disabled' : '', sp = n => `<span class="stp">${n}</span>`;
+  $('#mn').innerHTML = `<div class="ph"><a href="#/quotations">← Back</a><h1>${esc(Q.no)}</h1><span class="chip ${Q.status}">${ST[Q.status]}</span>${SRC[Q.source] ? `<span class="chip">${SRC[Q.source]}</span>` : ''}<span class="sp"></span><span class="mu sm">${dt(Q.created)}</span></div>
 ${INV ? `<div class="msg ok">Paid and invoiced: <b>${esc(INV.no)}</b> · ${fmt(INV.total)} · ${INV.sent_at ? 'emailed ' + dt(INV.sent_at) : 'not emailed yet'} · <a href="#/invoices">Open invoices</a></div>` : ''}
-<div class="card"><div class="row" style="margin-bottom:12px"><h2>Customer</h2><span class="sp"></span><a class="btn s o" target="_blank" rel="noopener" href="https://wa.me/${waNum(Q.phone)}">WhatsApp</a><a class="btn s o" href="tel:${esc(Q.phone)}">Call</a><a class="btn s o" href="mailto:${esc(Q.email)}">Email</a></div>
-<div class="grid2"><label class="f">Name<input id="c_name" value="${v('name')}"></label><label class="f">Phone / WhatsApp<input id="c_phone" value="${v('phone')}"></label><label class="f">Email (invoice is sent here)<input id="c_email" type="email" value="${v('email')}"></label><label class="f">Organisation<input id="c_org" value="${v('org')}"></label><label class="f">Location<input id="c_location" value="${v('location')}"></label></div>
-<p class="sm mu" style="margin:0">${esc(Q.type || '')} · ${esc(Q.delivery || '')} · Installation: ${esc(Q.install || '-')}</p>${Q.notes ? `<p style="background:var(--bg);border-radius:10px;padding:10px 12px;margin:10px 0 0"><b class="sm mu">Customer notes</b><br>${esc(Q.notes)}</p>` : ''}</div>
-<div class="card"><div class="row"><h2>Quotation document</h2><span class="sp"></span><button class="btn s o" id="qv">📄 View / Print</button><button class="btn s g" id="qe">✉️ Email to client</button><button class="btn s wa" id="qw">🟢 WhatsApp</button><button class="btn s o" id="qdup">📑 Duplicate</button></div>${FM ? `<p class="sm" style="margin:10px 0 0">📎 Client file: <b>${esc(FM.name)}</b> <button class="btn s o" id="qfd">Download</button> ${lock ? '' : '<button class="btn s" id="qfr">🔍 Read items from file</button>'}</p>` : ''}</div>
-<div class="card"><div class="row" style="margin-bottom:4px"><h2>Equipment</h2><span class="sp"></span>${lock ? '' : '<button class="btn s o" id="tall">Tick all</button>'}</div><p class="sm mu" style="margin:0 0 6px">${lock ? 'These items were invoiced.' : 'Tick the items the customer has bought, check the prices, then mark as paid.'}</p><div id="items"></div>
-${lock ? '' : `<div class="row" style="margin-top:12px"><select id="addp" style="flex:1;min-width:180px"><option value="">+ Add item from products…</option>${S.prods.map(p => `<option value="${esc(p.id)}">${esc(p.name)}${p.price ? ' (' + Math.round(p.price).toLocaleString() + ')' : ''}</option>`).join('')}</select><button class="btn s o" id="addc">Custom line</button></div>`}
-<div class="grid2" style="margin-top:16px"><label class="f">Discount (${S.cur})<input id="disc" type="number" min="0" step="any" value="${Q.discount || ''}" placeholder="0" ${dis}></label><label class="f">VAT %<input id="vat" type="number" min="0" max="100" step="any" value="${Q.vat_rate}" ${dis}></label></div><div class="tt" id="tt"></div></div>
-<div class="card"><label class="f">Internal note (not shown to the customer)<textarea id="c_note" rows="2">${v('admin_note')}</textarea></label><div class="row">${lock ? '' : `<label class="f" style="margin:0">Status<select id="c_status" style="width:auto"><option value="new">New</option><option value="in_progress">In progress</option><option value="cancelled">Cancelled</option></select></label>`}<span class="sp"></span><button class="btn o" id="sv">Save changes</button>${lock ? '' : '<button class="btn g" id="pay">🧾 Make invoice (client has paid)</button>'}</div><p class="sm mu" style="margin:12px 0 0"><button class="btn s d" id="del">Delete request</button></p></div>`;
+<div class="card"><div class="row" style="margin-bottom:12px"><h2>${sp(1)}Customer</h2><span class="sp"></span><a class="btn s o" target="_blank" rel="noopener" href="https://wa.me/${waNum(Q.phone)}">WhatsApp</a><a class="btn s o" href="tel:${esc(Q.phone)}">Call</a><a class="btn s o" href="mailto:${esc(Q.email)}">Email</a></div>
+<div class="grid2"><label class="f">Name<input id="c_name" value="${v('name')}"></label><label class="f">Phone / WhatsApp<input id="c_phone" value="${v('phone')}"></label><label class="f">Email (quotation and invoice go here)<input id="c_email" type="email" value="${v('email')}"></label><label class="f">Organisation<input id="c_org" value="${v('org')}"></label><label class="f">Location<input id="c_location" value="${v('location')}"></label></div>
+${Q.type || Q.delivery ? `<p class="sm mu" style="margin:0">${esc(Q.type || '')} · ${esc(Q.delivery || '')} · Installation: ${esc(Q.install || '-')}</p>` : ''}${Q.notes ? `<p style="background:var(--bg);border-radius:10px;padding:10px 12px;margin:10px 0 0"><b class="sm mu">Customer notes</b><br>${esc(Q.notes)}</p>` : ''}</div>
+<div class="card"><div class="row" style="margin-bottom:10px"><h2>${sp(2)}Items <span class="chip" id="icn">0</span></h2><span class="sp"></span>${lock ? '' : '<button class="btn s o" id="qimp">📋 Paste / upload list</button>'}</div>
+${lock ? '<p class="sm mu">These items were invoiced.</p>' : '<div id="pkh"></div>'}
+<div class="row" style="margin:4px 0"><span class="sm mu" style="flex:1">${lock ? '' : 'Tick = included. The quotation and invoice only contain ticked items.'}</span>${lock ? '' : '<button class="btn s o" id="tall">Tick all</button><button class="btn s o" id="tnone">Untick all</button>'}</div>
+<div id="items"></div></div>
+<div class="card"><h2 style="margin-bottom:12px">${sp(3)}Price &amp; notes</h2><div class="grid2"><label class="f">Discount (${S.cur})<input id="disc" type="number" min="0" step="any" value="${Q.discount || ''}" placeholder="0" ${dis}></label><label class="f">VAT %<input id="vat" type="number" min="0" max="100" step="any" value="${Q.vat_rate}" ${dis}></label>${lock ? '' : `<label class="f">Status<select id="c_status"><option value="new">New</option><option value="in_progress">In progress</option><option value="cancelled">Cancelled</option></select></label>`}</div><div class="tt" id="tt"></div><label class="f" style="margin-top:12px">Internal note (not shown to the customer)<textarea id="c_note" rows="2">${v('admin_note')}</textarea></label></div>
+<div class="card"><h2 style="margin-bottom:10px">${sp(4)}Send to the client</h2><div class="row"><button class="btn s o" id="qv">📄 View / Print</button><button class="btn s g" id="qe">✉️ Email</button><button class="btn s wa" id="qw">🟢 WhatsApp</button><button class="btn s o" id="qdup">📑 Duplicate</button></div>${FM ? `<p class="sm" style="margin:12px 0 0">📎 Client file: <b>${esc(FM.name)}</b> <button class="btn s o" id="qfd">Download</button> ${lock ? '' : '<button class="btn s" id="qfr">🔍 Read items from file</button>'}</p>` : ''}
+${lock ? '' : '<hr style="border:0;border-top:1px solid var(--ln);margin:16px 0"><p class="sm mu" style="margin:0 0 8px">When the client has paid, turn this quotation into an invoice. It is emailed to them.</p><button class="btn g" id="pay2">🧾 Make invoice (client has paid)</button>'}
+<p class="sm mu" style="margin:14px 0 0"><button class="btn s d" id="del">Delete quotation</button></p></div>
+<div class="qbar"><div><small>Total</small><b id="qtot">-</b></div><span id="sstat" class="sm mu"></span><span class="sp"></span>${lock ? '' : '<button class="btn o" id="sv">💾 Save</button><button class="btn g" id="pay">🧾 Make invoice</button>'}</div>`;
   if (!lock) $('#c_status').value = Q.status;
+  let st;
+  touch = () => { if (lock) return; $('#sstat').textContent = 'Saving…'; clearTimeout(st); st = setTimeout(async () => { try { await saveQ(true); const s = $('#sstat'); if (s) s.textContent = 'Saved ✓'; } catch (x) { const s = $('#sstat'); if (s) s.textContent = '⚠ ' + x.message; } }, 900); };
   drawItems();
+  const add = (p, txt) => {
+    let n; if (p) { n = Q.items.findIndex(i => i.pid === p.id); if (n >= 0) Q.items[n].qty++; else { Q.items.push({ pid: p.id, name: p.name, qty: 1, price: p.price || 0, bought: true }); n = Q.items.length - 1; } } else { Q.items.push({ pid: '', name: txt, qty: 1, price: 0, bought: true }); n = Q.items.length - 1; }
+    drawItems(); const el = $(`.it[data-n="${n}"]`); if (el) { el.classList.add('flash'); if (!p) $('[data-f=price]', el).focus(); } toast((p ? 'Added: ' + p.name : 'Custom item added') + ' (' + Q.items.length + ' items)'); touch();
+  };
+  if (!lock) picker($('#pkh'), add);
   const mn = $('#mn');
   mn.oninput = e => {
+    if (e.target.closest('.pk')) return;
     const it = e.target.closest('.it');
-    if (it) { const i = Q.items[+it.dataset.n], f = e.target.dataset.f; if (f === 'bought') i.bought = e.target.checked; else if (f === 'name') i.name = e.target.value; else if (f === 'qty') i.qty = Math.max(1, parseInt(e.target.value) || 1); else i.price = Math.max(0, +e.target.value || 0); it.classList.toggle('off', !i.bought); $('.lt', it).textContent = fmt(i.qty * i.price); }
-    totalsUI();
+    if (it) { const i = Q.items[+it.dataset.n], f = e.target.dataset.f; if (f === 'bought') i.bought = e.target.checked; else if (f === 'name') i.name = e.target.value; else if (f === 'qty') i.qty = Math.max(1, parseInt(e.target.value) || 1); else if (f === 'price') i.price = Math.max(0, +e.target.value || 0); it.classList.toggle('off', !i.bought); it.classList.toggle('np', !(i.price > 0)); $('.lt', it).textContent = fmt(i.qty * i.price); }
+    totalsUI(); touch();
   };
-  mn.onchange = e => { if (e.target.id === 'addp' && e.target.value) { const p = S.prods.find(x => x.id === e.target.value); Q.items.push({ pid: p.id, name: p.name, qty: 1, price: p.price || 0, bought: true }); e.target.value = ''; drawItems(); } };
+  mn.onchange = e => { if (e.target.id === 'c_status') touch(); };
   mn.onclick = e => {
-    const t = e.target;
-    if (t.closest('[data-del]')) { Q.items.splice(+t.closest('.it').dataset.n, 1); drawItems(); }
-    else if (t.id === 'tall') { Q.items.forEach(i => i.bought = true); drawItems(); }
-    else if (t.id === 'addc') { Q.items.push({ pid: '', name: 'Custom item', qty: 1, price: 0, bought: true }); drawItems(); }
-    else if (t.id === 'sv') saveQ().catch(x => toast(x.message, 1));
-    else if (t.id === 'pay') payModal();
-    else if (t.id === 'qv') qDoc(); else if (t.id === 'qe') qMail(); else if (t.id === 'qw') qWa(); else if (t.id === 'qdup') qDup(); else if (t.id === 'qfd') qFile(false); else if (t.id === 'qfr') qFile(true);
-    else if (t.id === 'del' && confirm('Delete this quotation request permanently?' + (INV ? ' Its invoice is kept (delete it under Invoices).' : ''))) api('/admin/quotations/' + Q.id, { method: 'DELETE' }).then(() => { toast('Deleted'); location.hash = '#/quotations'; }).catch(x => toast(x.message, 1));
+    const t = e.target, b = t.closest('button'); if (!b) return;
+    const it = b.closest('.it');
+    if (b.dataset.del !== undefined) { Q.items.splice(+it.dataset.n, 1); drawItems(); touch(); }
+    else if (b.dataset.qm !== undefined || b.dataset.qp !== undefined) { const i = Q.items[+it.dataset.n]; i.qty = Math.max(1, i.qty + (b.dataset.qp !== undefined ? 1 : -1)); drawItems(); touch(); }
+    else if (b.id === 'tall' || b.id === 'tnone') { Q.items.forEach(i => i.bought = b.id === 'tall'); drawItems(); touch(); }
+    else if (b.id === 'qimp') importList({ mode: 'append' }).catch(x => toast(x.message, 1));
+    else if (b.id === 'sv') saveQ().catch(x => toast(x.message, 1));
+    else if (b.id === 'pay' || b.id === 'pay2') payModal();
+    else if (b.id === 'qv') qDoc(); else if (b.id === 'qe') qMail(); else if (b.id === 'qw') qWa(); else if (b.id === 'qdup') qDup(); else if (b.id === 'qfd') qFile(false); else if (b.id === 'qfr') qFile(true);
+    else if (b.id === 'del' && confirm('Delete this quotation request permanently?' + (INV ? ' Its invoice is kept (delete it under Invoices).' : ''))) api('/admin/quotations/' + Q.id, { method: 'DELETE' }).then(() => { toast('Deleted'); location.hash = '#/quotations'; }).catch(x => toast(x.message, 1));
   };
 }
 function drawItems() {
-  const lock = !!INV, dis = lock ? 'disabled' : '';
-  $('#items').innerHTML = Q.items.map((i, n) => `<div class="it ${i.bought ? '' : 'off'}" data-n="${n}"><input type="checkbox" data-f="bought" ${i.bought ? 'checked' : ''} ${dis} aria-label="Bought"><input data-f="name" value="${esc(i.name)}" ${dis}><b class="lt">${fmt(i.qty * i.price)}</b><div class="nums"><label>Quantity<input type="number" min="1" data-f="qty" value="${i.qty}" ${dis}></label><label>Unit price (${S.cur})<input type="number" min="0" step="any" data-f="price" value="${i.price || ''}" placeholder="0" ${dis}></label>${lock ? '' : '<button class="x" data-del aria-label="Remove item">×</button>'}</div></div>`).join('') || '<div class="empty">No items</div>';
+  const lock = !!INV, dis = lock ? 'disabled' : '', PM = new Map((S.prods || []).map(p => [p.id, p]));
+  $('#items').innerHTML = Q.items.map((i, n) => { const p = PM.get(i.pid), im = p && p.images[0]; return `<div class="it ${i.bought ? '' : 'off'} ${i.price > 0 ? '' : 'np'}" data-n="${n}"><input type="checkbox" data-f="bought" ${i.bought ? 'checked' : ''} ${dis} aria-label="Include"><div class="ith" style="${im ? `background-image:url('${esc(src(im))}')` : ''}">${im ? '' : (i.pid ? '📦' : '✏️')}</div><div class="itn"><input data-f="name" value="${esc(i.name)}" ${dis}><div class="sm mu">${i.pid ? esc(p ? p.category : 'Product') : 'Custom item'}</div></div><b class="lt">${fmt(i.qty * i.price)}</b><div class="nums"><div class="qs">${lock ? '' : '<button type="button" data-qm aria-label="Less">−</button>'}<input type="number" min="1" data-f="qty" value="${i.qty}" ${dis} aria-label="Quantity">${lock ? '' : '<button type="button" data-qp aria-label="More">＋</button>'}</div><label>Unit price (${S.cur})<input type="number" min="0" step="any" data-f="price" value="${i.price || ''}" placeholder="⚠ add price" ${dis}></label>${lock ? '' : '<button class="x" data-del aria-label="Remove item">×</button>'}</div></div>`; }).join('') || '<div class="empty">No items yet. Search above to add products.</div>';
+  const c = $('#icn'); if (c) c.textContent = Q.items.length;
   totalsUI();
 }
 function calc() {
-  const b = Q.items.filter(i => i.bought), sub = b.reduce((a, i) => a + i.qty * i.price, 0), disc = Math.min(Math.max(+$('#disc').value || 0, 0), sub), rate = Math.max(0, +$('#vat').value || 0), vat = Math.round((sub - disc) * rate) / 100;
+  const b = Q.items.some(i => i.bought) ? Q.items.filter(i => i.bought) : Q.items, sub = b.reduce((a, i) => a + i.qty * i.price, 0), disc = Math.min(Math.max(+$('#disc').value || 0, 0), sub), rate = Math.max(0, +$('#vat').value || 0), vat = Math.round((sub - disc) * rate) / 100;
   return { n: b.length, sub, disc, rate, vat, total: sub - disc + vat };
 }
-function totalsUI() { const t = calc(); $('#tt').innerHTML = `<p><span class="mu">Ticked items</span><b>${t.n}</b></p><p><span class="mu">Subtotal</span><span>${fmt(t.sub)}</span></p>${t.disc ? `<p><span class="mu">Discount</span><span>- ${fmt(t.disc)}</span></p>` : ''}${t.rate ? `<p><span class="mu">VAT (${t.rate}%)</span><span>${fmt(t.vat)}</span></p>` : ''}<p class="big"><span>Total to invoice</span><span>${fmt(t.total)}</span></p>`; }
+function totalsUI() { const t = calc(); $('#tt').innerHTML = `<p><span class="mu">Ticked items</span><b>${t.n}</b></p><p><span class="mu">Subtotal</span><span>${fmt(t.sub)}</span></p>${t.disc ? `<p><span class="mu">Discount</span><span>- ${fmt(t.disc)}</span></p>` : ''}${t.rate ? `<p><span class="mu">VAT (${t.rate}%)</span><span>${fmt(t.vat)}</span></p>` : ''}<p class="big"><span>Total</span><span>${fmt(t.total)}</span></p>`; const qt = $('#qtot'); if (qt) qt.textContent = fmt(t.total); }
 async function saveQ(quiet) {
   const g = id => $('#' + id).value;
   await api('/admin/quotations/' + Q.id, { method: 'PUT', body: { name: g('c_name'), phone: g('c_phone'), email: g('c_email'), org: g('c_org'), location: g('c_location'), admin_note: g('c_note'), status: INV ? undefined : g('c_status'), items: INV ? undefined : Q.items, discount: +g('disc') || 0, vat_rate: +g('vat') || 0 } });
   if (!quiet) toast('Saved');
 }
 async function payModal() {
+  if (!Q.items.some(i => i.bought)) { Q.items.forEach(i => i.bought = true); drawItems(); }
   try { await saveQ(true); } catch (x) { return toast(x.message, 1); }
   const t = calc(), email = $('#c_email').value;
   if (!t.n) return toast('Tick at least one purchased item first.', 1);
