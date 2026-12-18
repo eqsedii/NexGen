@@ -74,7 +74,7 @@ const chkFile = f => {
   if (!(ext === 'pdf' ? h.startsWith('%PDF') : h.startsWith('PK'))) throw new HE(400, 'That does not look like a valid ' + ext.toUpperCase() + ' file.');
   return { name, type: FEXT[ext], data: d };
 };
-const quoteView = q => { const t = totals(JSON.parse(q.items), q.discount, q.vat_rate); return { no: q.no, pay_date: (q.created || '').slice(0, 10), name: q.name, org: q.org, location: q.location, items: q.items, vat_rate: q.vat_rate, ...t, _quote: true }; };
+const quoteView = q => { const all = JSON.parse(q.items), its = all.some(i => i.bought) ? all.filter(i => i.bought) : all, t = totals(its, q.discount, q.vat_rate); return { no: q.no, pay_date: (q.created || '').slice(0, 10), name: q.name, org: q.org, location: q.location, items: JSON.stringify(its), vat_rate: q.vat_rate, ...t, _quote: true }; };
 const gcFiles = () => run('delete from qfiles where qid not in (select id from quotations)');
 const slug = s => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'product';
 
@@ -246,7 +246,7 @@ R('POST', '/api/admin/quotations/:id/send', async c => {
 R('GET', '/api/admin/quotations/:id/file', async c => { const f = await q1('select * from qfiles where qid=?', c.params.id); if (!f) throw new HE(404, 'No file attached.'); return f; }, 1);
 R('PUT', '/api/admin/quotations/:id', async c => {
   const r = (await q1('select * from quotations where id=?', c.params.id)); if (!r) throw new HE(404, 'Not found'); const b = c.body;
-  const email = b.email === undefined ? r.email : cleanEmail(b.email), f = k => b[k] === undefined ? r[k] : cl(b[k], k === 'notes' || k === 'admin_note' ? 1500 : 160);
+  const email = b.email === undefined ? r.email : (String(b.email).trim() === '' ? '' : cleanEmail(b.email)), f = k => b[k] === undefined ? r[k] : cl(b[k], k === 'notes' || k === 'admin_note' ? 1500 : 160);
   let status = r.status; if (!r.invoice_id && ['new', 'in_progress', 'cancelled'].includes(b.status)) status = b.status;
   const items = r.invoice_id || b.items === undefined ? r.items : JSON.stringify(normItems(b.items));
   (await run('update quotations set name=?,phone=?,email=?,org=?,location=?,notes=?,admin_note=?,status=?,items=?,discount=?,vat_rate=? where id=?', f('name'), f('phone'), email, f('org'), f('location'), f('notes'), f('admin_note'), status, items, r.invoice_id ? r.discount : Math.max(0, r2(b.discount ?? r.discount)), r.invoice_id ? r.vat_rate : Math.min(100, Math.max(0, +(b.vat_rate ?? r.vat_rate) || 0)), r.id)); return { ok: true };
