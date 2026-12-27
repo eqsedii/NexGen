@@ -35,92 +35,69 @@ export function pngInfo(bytes) {
   } catch { return null; }
 }
 
-/* doc = { kind:'QUOTATION'|'INVOICE', no, date, name, org, location, method, ref, qno, items:[{name,qty,price}],
-           subtotal, discount, vat_rate, vat, total } ; s = settings ; logo = pngInfo() result or null */
+/* doc = { kind, no, date, until, name, org, location, phone, email, method, ref, qno, items, subtotal, discount, vat_rate, vat, total } */
 export function buildPdf(doc, s, logo) {
   const Q = doc.kind === 'QUOTATION', cur = s.currency || 'KES';
-  const money = n => cur + ' ' + (Math.round((+n || 0) * 100) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  const NAVY = '#081f5c', GREEN = '#2ea31b', GREY = '#5b6684', LINE = '#e6ebf5', SOFT = '#f5f8fd';
-  const PW = 595.28, PH = 841.89, M = 40, CW = PW - 2 * M;
-  const colQty = M + CW - 190, colUnit = M + CW - 120, colAmt = M + CW; // right edges for numbers
-  const nameW = colQty - 36 - (M + 30);
-  const pages = []; let cur_ = null;
-  const newPage = () => { cur_ = []; pages.push(cur_); return cur_; };
+  const num = n => (Math.round((+n || 0) * 100) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const money = n => cur + ' ' + num(n);
+  const G = '#15533a', DARK = '#1f2421', GREY = '#5f6b65', LINE = '#aebdb5', TINT = '#e8f0ec';
+  const PW = 595.28, PH = 841.89, M = 40, CW = PW - 2 * M, R = M + CW, bottom = PH - M - 30;
+  const X = [M, M + 40, R - 235, R - 195, R - 100, R], nameW = X[2] - X[1] - 14;
+  const pages = []; let pg;
   const Y = y => +(PH - y).toFixed(2);
-  const T = (x, y, str, size, o = {}) => { // y = baseline from top
-    const b = o.bold, w = width(str, size, b); let px = x; if (o.align === 'right') px = x - w; else if (o.align === 'center') px = x - w / 2;
-    cur_.push(`BT ${rgb(o.color || '#1b2540')} rg /${b ? 'F2' : 'F1'} ${size} Tf ${px.toFixed(2)} ${Y(y)} Td ${hexs(str)} Tj ET`);
-  };
-  const Rc = (x, y, w, h, fill) => cur_.push(`${rgb(fill)} rg ${x.toFixed(2)} ${Y(y + h)} ${w.toFixed(2)} ${h.toFixed(2)} re f`);
-  const Ln = (x1, y, x2, color, wd = 0.6) => cur_.push(`${rgb(color)} RG ${wd} w ${x1.toFixed(2)} ${Y(y)} m ${x2.toFixed(2)} ${Y(y)} l S`);
-
-  const items = (doc.items || []).map(i => ({ ...i, tbc: Q && !(i.price > 0) }));
-  const levels = [{ fs: 10, pad: 8 }, { fs: 9.5, pad: 6.5 }, { fs: 9, pad: 5 }, { fs: 8.5, pad: 3.6 }, { fs: 8, pad: 2.6 }, { fs: 7.5, pad: 1.8 }];
-  const rowsAt = L => items.map(i => { const ls = wrap(i.name, L.fs, false, nameW); return { i, ls, h: ls.length * L.fs * 1.18 + L.pad * 2 }; });
-
-  // fixed blocks
-  const payLines = s.payment_info ? wrap(s.payment_info, 9, false, CW) : [], noteLines = s.invoice_note ? wrap(s.invoice_note, 9.5, false, CW) : [];
-  const totRows = 1 + (doc.discount > 0 ? 1 : 0) + (doc.vat_rate > 0 ? 1 : 0) + 1;
-  const HEAD = 118, INFO = 78, TH = 22, FOOT = 40;
-  const totalsH = totRows * 18 + 14 + 12 + (payLines.length ? payLines.length * 12 + 14 : 0) + (noteLines.length ? noteLines.length * 13 + 14 : 0);
-  const bottom = PH - M - FOOT;
-
-  let L = null, rows;
-  for (const lv of levels) { const r = rowsAt(lv); if (M + HEAD + INFO + TH + r.reduce((a, x) => a + x.h, 0) + totalsH <= bottom) { L = lv; rows = r; break; } }
-  const single = !!L; if (!L) { L = levels[2]; rows = rowsAt(L); }
+  const T = (x, y, str, size, o = {}) => { const w = width(str, size, o.bold), px = o.align === 'right' ? x - w : o.align === 'center' ? x - w / 2 : x; pg.push(`BT ${rgb(o.color || DARK)} rg /${o.bold ? 'F2' : 'F1'} ${size} Tf ${px.toFixed(2)} ${Y(y)} Td ${hexs(str)} Tj ET`); };
+  const Rc = (x, y, w, h, fill) => pg.push(`${rgb(fill)} rg ${x.toFixed(2)} ${Y(y + h)} ${w.toFixed(2)} ${h.toFixed(2)} re f`);
+  const Ln = (x1, y1, x2, y2, color = LINE, wd = 0.6) => pg.push(`${rgb(color)} RG ${wd} w ${x1.toFixed(2)} ${Y(y1)} m ${x2.toFixed(2)} ${Y(y2)} l S`);
+  const logoW = 220, logoH = logo ? logoW * logo.h / logo.w : 0;
 
   const header = () => {
-    if (logo) cur_.push(`q 62 0 0 63.5 ${M} ${Y(M + 64)} cm /Im1 Do Q`);
-    const tx = logo ? M + 74 : M;
-    T(tx, M + 18, s.company || 'NexGen Medical Supplies Limited', 15, { bold: 1, color: NAVY });
-    T(tx, M + 34, s.address || '', 9, { color: GREY });
-    T(tx, M + 46, [s.phone, s.email].filter(Boolean).join('  |  '), 9, { color: GREY });
-    if (s.kra_pin) T(tx, M + 58, 'PIN: ' + s.kra_pin, 9, { color: GREY });
-    T(PW - M, M + 22, doc.kind, 22, { bold: 1, color: NAVY, align: 'right' });
-    const bw = width(Q ? 'VALID 30 DAYS' : 'PAID', 8.5, 1) + 18; Rc(PW - M - bw, M + 31, bw, 15, Q ? '#0b4fd1' : GREEN);
-    T(PW - M - bw / 2, M + 41.5, Q ? 'VALID 30 DAYS' : 'PAID', 8.5, { bold: 1, color: '#ffffff', align: 'center' });
-    Rc(M, M + 76, CW, 4, NAVY); Rc(M, M + 80, CW, 2, GREEN);
+    pg = []; pages.push(pg);
+    if (logo) pg.push(`q ${logoW} 0 0 ${logoH.toFixed(2)} ${M} ${Y(M + 8 + logoH)} cm /Im1 Do Q`); else T(M, M + 30, s.company || '', 15, { bold: 1, color: G });
+    T(R, M + 18, doc.kind, 22, { bold: 1, color: G, align: 'right' });
+    const meta = [[Q ? 'Quote No' : 'Invoice No', doc.no], [Q ? 'Date' : 'Invoice Date', doc.date], Q ? ['Valid Until', doc.until] : ['Payment Method', doc.method], !Q && doc.ref && ['Payment Ref', doc.ref], !Q && doc.qno && ['Reference Quote', doc.qno], !Q && ['Status', 'PAID'], ['Prepared By', Q ? 'Sales Department' : 'Billing & Finance Department']].filter(Boolean);
+    meta.forEach(([a, b], k) => { const v = String(b || '-'), y = M + 35 + k * 12; T(R, y, v, 9, { align: 'right' }); T(R - width(v, 9) - 3, y, a + ':', 9, { bold: 1, align: 'right' }); });
+    const y = M + 35 + meta.length * 12; Ln(M, y, R, y); return y;
   };
   const tableHead = y => {
-    Rc(M, y, CW, TH, NAVY); const b = y + 15, w = { bold: 1, color: '#ffffff' };
-    T(M + 8, b, '#', 9, w); T(M + 30, b, 'Item', 9, w); T(colQty - 20, b, 'Qty', 9, { ...w, align: 'center' }); T(colUnit, b, 'Unit price', 9, { ...w, align: 'right' }); T(colAmt - 8, b, 'Amount', 9, { ...w, align: 'right' });
+    Rc(M, y, CW, 22, G); const w = { bold: 1, color: '#ffffff' }, b = y + 15;
+    T(M + 8, b, 'Item #', 9, w); T(X[1] + 7, b, 'Description', 9, w); T((X[2] + X[3]) / 2, b, 'Qty', 9, { ...w, align: 'center' }); T(X[4] - 7, b, `Unit Price (${cur})`, 8.5, { ...w, align: 'right' }); T(R - 7, b, `Total (${cur})`, 9, { ...w, align: 'right' });
+    return y + 22;
   };
 
-  newPage(); header();
-  // info block
-  let y = M + HEAD - 18;
-  Rc(M, y, CW, INFO - 14, SOFT);
-  T(M + 12, y + 17, (Q ? 'Prepared for' : 'Billed to').toUpperCase(), 7.5, { bold: 1, color: GREY });
-  T(M + 12, y + 32, doc.name || '', 12, { bold: 1, color: NAVY });
-  const sub = [doc.org, doc.location].filter(Boolean).join(' - '); if (sub) T(M + 12, y + 46, sub, 9.5, { color: GREY });
-  const rx = M + CW - 12;
-  T(rx, y + 17, (Q ? 'Quotation no: ' : 'Invoice no: ') + doc.no, 9.5, { bold: 1, align: 'right' });
-  T(rx, y + 31, 'Date: ' + doc.date, 9.5, { align: 'right', color: GREY });
-  if (!Q) { T(rx, y + 45, 'Method: ' + (doc.method || '') + (doc.ref ? '  |  Ref: ' + doc.ref : ''), 9, { align: 'right', color: GREY }); if (doc.qno) T(rx, y + 57, 'Quotation: ' + doc.qno, 9, { align: 'right', color: GREY }); }
-  y = M + HEAD + INFO - 14;
-  tableHead(y); y += TH;
+  let y = header() + 18;
+  const half = CW / 2 - 14;
+  const block = (x, title, lines) => { T(x, y, title, 10, { bold: 1, color: G }); let yy = y + 14; for (const l of lines.filter(Boolean)) for (const w of wrap(l, 9, false, half)) { T(x, yy, w, 9); yy += 12; } return yy; };
+  const h1 = block(M, Q ? 'QUOTATION FOR:' : 'BILLED TO:', [doc.org, doc.org ? 'Attn: ' + doc.name : doc.name, doc.location, doc.phone, doc.email]);
+  const h2 = block(M + CW / 2 + 14, 'COMPANY DETAILS:', [s.company, s.address, 'Email: ' + s.email, 'Tel: ' + s.phone, s.kra_pin && 'PIN: ' + s.kra_pin, s.website]);
+  const h = Math.max(h1, h2); Ln(M + CW / 2, y - 8, M + CW / 2, h - 6); Ln(M, h, R, h); y = tableHead(h + 10);
 
-    for (const r of rows) {
-    if (!single && y + r.h > bottom - 6) { newPage(); header(); y = M + 96; tableHead(y); y += TH; }
-    const n = rows.indexOf(r) + 1, base = y + L.pad + L.fs * 0.95;
-    r.ls.forEach((ln, k) => T(M + 30, base + k * L.fs * 1.18, ln, L.fs, {}));
-    T(M + 8, base, String(n), L.fs, { color: GREY }); T(colQty - 20, base, String(r.i.qty), L.fs, { align: 'center' });
-    T(colUnit, base, r.i.tbc ? 'TBC' : money(r.i.price), L.fs, { align: 'right' }); T(colAmt - 8, base, r.i.tbc ? '-' : money(r.i.qty * r.i.price), L.fs, { align: 'right', bold: 1 });
-    y += r.h; Ln(M, y, M + CW, LINE);
+  (doc.items || []).forEach((i, n) => {
+    const ls = wrap(i.name, 9, false, nameW), rh = ls.length * 11 + 9, tbc = Q && !(i.price > 0);
+    if (y + rh > bottom) y = tableHead(header() + 12);
+    if (n % 2) Rc(M, y, CW, rh, TINT);
+    const b = y + 13.5;
+    T((X[0] + X[1]) / 2, b, String(n + 1), 9, { align: 'center' }); ls.forEach((l, k) => T(X[1] + 7, b + k * 11, l, 9)); T((X[2] + X[3]) / 2, b, String(i.qty), 9, { align: 'center' });
+    T(X[4] - 7, b, tbc ? 'TBC' : num(i.price), 9, { align: 'right' }); T(R - 7, b, tbc ? '-' : num(i.qty * i.price), 9, { align: 'right' });
+    X.forEach(x => Ln(x, y, x, y + rh)); y += rh; Ln(M, y, R, y);
+  });
+
+  const tots = [['Subtotal:', money(doc.subtotal)], doc.discount > 0 && ['Discount:', '- ' + money(doc.discount)], doc.vat_rate > 0 && [`VAT (${doc.vat_rate}%):`, money(doc.vat)], [Q ? 'Total Amount:' : 'Total Paid:', money(doc.total), 1]].filter(Boolean);
+  const foot = [];
+  const add = (title, text) => { if (!text) return; if (title) foot.push([title, 1]); for (const l of wrap(text, 9, false, 300)) foot.push([l]); };
+  add(Q ? 'Terms & Conditions:' : 'Payment Details:', Q ? s.quote_terms : s.payment_info || `Method: ${doc.method || '-'}`);
+  if (Q) add('Payment Details:', s.payment_info); else add('', s.invoice_note);
+  if (y + tots.length * 20 + 20 + Math.max(foot.length * 12, 60) > bottom) y = header() + 12;
+  for (const [a, b, big] of tots) {
+    const x = R - 235; if (big) Rc(x, y, 235, 20, TINT);
+    Ln(x, y, x, y + 20); Ln(X[4], y, X[4], y + 20); Ln(R, y, R, y + 20); Ln(x, y + 20, R, y + 20);
+    T(X[4] - 7, y + 13.5, a, big ? 10 : 9, { bold: big, align: 'right' }); T(R - 7, y + 13.5, b, big ? 10 : 9, { bold: big, align: 'right' }); y += 20;
   }
-  // totals (keep together; move to a new page if they do not fit)
-  if (y + totalsH > bottom) { newPage(); header(); y = M + 100; }
-  y += 8;
-  const trow = (a, b, big) => { y += big ? 22 : 18; const sz = big ? 13 : 10, o = big ? { bold: 1, color: NAVY } : { color: GREY }; T(big ? colAmt - 8 - width(b, 13, 1) - 14 : colUnit + 4, y - 4, a, sz, { ...o, align: 'right' }); T(colAmt - 8, y - 4, b, sz, { ...o, align: 'right', bold: big ? 1 : 0, color: big ? NAVY : '#1b2540' }); };
-  trow('Subtotal', money(doc.subtotal)); if (doc.discount > 0) trow('Discount', '- ' + money(doc.discount)); if (doc.vat_rate > 0) trow('VAT (' + doc.vat_rate + '%)', money(doc.vat));
-  Ln(colUnit - 70, y + 4, M + CW, NAVY, 1); trow(Q ? 'Total' : 'Total paid', money(doc.total), 1);
-  y += 14;
-  if (payLines.length) { payLines.forEach((ln, k) => T(M, y + 12 + k * 12, ln, 9, { color: GREY })); y += payLines.length * 12 + 14; }
-  if (noteLines.length) { noteLines.forEach((ln, k) => T(M, y + 12 + k * 13, ln, 9.5, { color: GREY })); y += noteLines.length * 13 + 14; }
-  if (Q) T(M, y + 14, 'This quotation is valid for 30 days. Items marked TBC will be priced on confirmation.', 8.5, { color: GREY });
+  y += 24;
+  if (y + Math.max(foot.length * 12, 40) > bottom) y = header() + 24;
+  foot.forEach(([l, b], k) => T(M, y + k * 12, l, b ? 10 : 9, { bold: b, color: b ? G : DARK }));
+  Ln(R - 160, y + 26, R, y + 26, GREY); T(R - 80, y + 39, 'Authorized Signature', 9, { align: 'center' });
 
-  // footer + page numbers
-  pages.forEach((p, k) => { cur_ = p; Ln(M, PH - M - 22, M + CW, LINE); T(M, PH - M - 10, (s.company || '') + (s.address ? ' - ' + s.address : ''), 8, { color: GREY }); T(PW - M, PH - M - 10, 'Page ' + (k + 1) + ' of ' + pages.length, 8, { color: GREY, align: 'right' }); });
+  pages.forEach((p, k) => { pg = p; Ln(M, PH - M - 16, R, PH - M - 16, G, 0.8); T(PW / 2, PH - M - 4, [s.company, 'Advancing healthcare every day', s.website].filter(Boolean).join('  \u2022  '), 7.5, { color: G, align: 'center' }); if (pages.length > 1) T(R, PH - M + 10, `Page ${k + 1} of ${pages.length}`, 7.5, { color: GREY, align: 'right' }); });
 
   // assemble the PDF file
   const enc = new TextEncoder(), chunks = []; let len = 0; const offs = [];
