@@ -292,7 +292,7 @@ ${INV ? `<div class="msg ok">Paid and invoiced: <b>${esc(INV.no)}</b> · ${fmt(I
 <div class="grid2"><label class="f">Name<input id="c_name" value="${v('name')}"></label><label class="f">Phone / WhatsApp<input id="c_phone" value="${v('phone')}"></label><label class="f">Email (quotation and invoice go here)<input id="c_email" type="email" value="${v('email')}"></label><label class="f">Organisation<input id="c_org" value="${v('org')}"></label><label class="f">Location<input id="c_location" value="${v('location')}"></label></div>
 ${Q.type || Q.delivery ? `<p class="sm mu" style="margin:0">${esc(Q.type || '')} · ${esc(Q.delivery || '')} · Installation: ${esc(Q.install || '-')}</p>` : ''}${Q.notes ? `<p style="background:var(--bg);border-radius:10px;padding:10px 12px;margin:10px 0 0"><b class="sm mu">Customer notes</b><br>${esc(Q.notes)}</p>` : ''}</div>
 <div class="card"><div class="row" style="margin-bottom:10px"><h2>${sp(2)}Items <span class="chip" id="icn">0</span></h2><span class="sp"></span>${lock ? '' : '<button class="btn s o" id="qimp">📋 Paste / upload list</button>'}</div>
-${lock ? '<p class="sm mu">These items were invoiced.</p>' : '<div id="pkh"></div>'}
+${lock ? '<p class="sm mu">These items were invoiced.</p>' : '<div id="pkh"></div><button class="btn g" id="cprod" style="width:100%;margin-bottom:12px">➕ Add custom product</button>'}
 <div class="row" style="margin:4px 0"><span class="sm mu" style="flex:1">${lock ? '' : 'Tick = included. The quotation and invoice only contain ticked items.'}</span>${lock ? '' : '<button class="btn s o" id="tall">Tick all</button><button class="btn s o" id="tnone">Untick all</button>'}</div>
 <div id="items"></div></div>
 <div class="card"><h2 style="margin-bottom:12px">${sp(3)}Price &amp; notes</h2><div class="grid2"><label class="f">Discount (${S.cur})<input id="disc" type="number" min="0" step="any" value="${Q.discount || ''}" placeholder="0" ${dis}></label><label class="f">VAT %<input id="vat" type="number" min="0" max="100" step="any" value="${Q.vat_rate}" ${dis}></label>${lock ? '' : `<label class="f">Status<select id="c_status"><option value="new">New</option><option value="in_progress">In progress</option><option value="cancelled">Cancelled</option></select></label>`}</div><div class="tt" id="tt"></div><label class="f" style="margin-top:12px">Internal note (not shown to the customer)<textarea id="c_note" rows="2">${v('admin_note')}</textarea></label></div>
@@ -323,6 +323,8 @@ ${lock ? '' : '<hr style="border:0;border-top:1px solid var(--ln);margin:16px 0"
     if (b.dataset.del !== undefined) { Q.items.splice(+it.dataset.n, 1); drawItems(); touch(); }
     else if (b.dataset.qm !== undefined || b.dataset.qp !== undefined) { const i = Q.items[+it.dataset.n]; i.qty = Math.max(1, i.qty + (b.dataset.qp !== undefined ? 1 : -1)); drawItems(); touch(); }
     else if (b.id === 'tall' || b.id === 'tnone') { Q.items.forEach(i => i.bought = b.id === 'tall'); drawItems(); touch(); }
+    else if (b.id === 'cprod') customProduct();
+    else if (b.dataset.edit !== undefined) customProduct(+it.dataset.n);
     else if (b.id === 'qimp') importList({ mode: 'append' }).catch(x => toast(x.message, 1));
     else if (b.id === 'sv') saveQ().catch(x => toast(x.message, 1));
     else if (b.id === 'pay' || b.id === 'pay2') payModal();
@@ -332,9 +334,49 @@ ${lock ? '' : '<hr style="border:0;border-top:1px solid var(--ln);margin:16px 0"
 }
 function drawItems() {
   const lock = !!INV, dis = lock ? 'disabled' : '', PM = new Map((S.prods || []).map(p => [p.id, p]));
-  $('#items').innerHTML = Q.items.map((i, n) => { const p = PM.get(i.pid), im = p && p.images[0]; return `<div class="it ${i.bought ? '' : 'off'} ${i.price > 0 ? '' : 'np'}" data-n="${n}"><input type="checkbox" data-f="bought" ${i.bought ? 'checked' : ''} ${dis} aria-label="Include"><div class="ith" style="${im ? `background-image:url('${esc(src(im))}')` : ''}">${im ? '' : (i.pid ? '📦' : '✏️')}</div><div class="itn"><input data-f="name" value="${esc(i.name)}" ${dis}><div class="sm mu">${i.pid ? esc(p ? p.category : 'Product') : 'Custom item'}</div></div><b class="lt">${fmt(i.qty * i.price)}</b><div class="nums"><div class="qs">${lock ? '' : '<button type="button" data-qm aria-label="Less">−</button>'}<input type="number" min="1" data-f="qty" value="${i.qty}" ${dis} aria-label="Quantity">${lock ? '' : '<button type="button" data-qp aria-label="More">＋</button>'}</div><label>Unit price (${S.cur})<input type="number" min="0" step="any" data-f="price" value="${i.price || ''}" placeholder="⚠ add price" ${dis}></label>${lock ? '' : '<button class="x" data-del aria-label="Remove item">×</button>'}</div></div>`; }).join('') || '<div class="empty">No items yet. Search above to add products.</div>';
+  $('#items').innerHTML = Q.items.map((i, n) => { const p = PM.get(i.pid), im = p && p.images[0]; return `<div class="it ${i.bought ? '' : 'off'} ${i.price > 0 ? '' : 'np'}" data-n="${n}"><input type="checkbox" data-f="bought" ${i.bought ? 'checked' : ''} ${dis} aria-label="Include"><div class="ith" style="${im ? `background-image:url('${esc(src(im))}')` : ''}">${im ? '' : (i.pid ? '📦' : '✏️')}</div><div class="itn"><input data-f="name" value="${esc(i.name)}" ${dis}><div class="sm mu">${i.pid ? esc(p ? p.category : 'Product') : 'Custom item'}</div>${!lock && p ? `<button type="button" class="btn s o" data-edit>✏️ Photos &amp; details</button>${p.published ? '' : ' <span class="chip">Hidden from website</span>'}` : ''}</div><b class="lt">${fmt(i.qty * i.price)}</b><div class="nums"><div class="qs">${lock ? '' : '<button type="button" data-qm aria-label="Less">−</button>'}<input type="number" min="1" data-f="qty" value="${i.qty}" ${dis} aria-label="Quantity">${lock ? '' : '<button type="button" data-qp aria-label="More">＋</button>'}</div><label>Unit price (${S.cur})<input type="number" min="0" step="any" data-f="price" value="${i.price || ''}" placeholder="⚠ add price" ${dis}></label>${lock ? '' : '<button class="x" data-del aria-label="Remove item">×</button>'}</div></div>`; }).join('') || '<div class="empty">No items yet. Search above to add products.</div>';
   const c = $('#icn'); if (c) c.textContent = Q.items.length;
   totalsUI();
+}
+/* Full product form inside a quotation. Saved as a product; the toggle controls website visibility. */
+function customProduct(n) {
+  const item = n === undefined ? null : Q.items[n];
+  const p = item ? S.prods.find(x => x.id === item.pid) : { name: '', category: '', summary: '', description: '', specs: [], uses: [], price: '', stock: 'in_stock', images: [], published: 0 };
+  const imgs = [...p.images], cats = [...new Set(S.prods.map(x => x.category))].sort();
+  const o = document.createElement('div'); o.className = 'ov';
+  o.innerHTML = `<div class="md wide" style="max-height:90vh;overflow:auto"><h2>${item ? 'Edit product' : 'Add custom product'}</h2>
+<h3 style="margin:12px 0 4px">Photos</h3><div class="ph2" data-ph></div><label class="drop"><input type="file" accept="image/*" multiple class="hide">📷 Tap to add photos</label>
+<h3 style="margin:14px 0 8px">Details</h3><label class="f">Product name *<input data-k="name" maxlength="160" value="${esc(p.name)}"></label>
+<div class="grid2"><label class="f">Category<input data-k="category" list="cpl" value="${esc(p.category)}"><datalist id="cpl">${cats.map(c => `<option value="${esc(c)}">`).join('')}</datalist></label><label class="f">Unit price (${S.cur})<input data-k="price" type="number" min="0" step="any" value="${(item ? item.price : p.price) || ''}"></label>${item ? '' : '<label class="f">Quantity<input data-k="qty" type="number" min="1" value="1"></label>'}<label class="f">Stock<select data-k="stock"><option value="in_stock">In stock</option><option value="on_order">On order</option><option value="out_of_stock">Out of stock</option></select></label></div>
+<label class="f">Short summary<textarea data-k="summary" rows="2" maxlength="300">${esc(p.summary)}</textarea></label><label class="f">Full description<textarea data-k="description" rows="4">${esc(p.description)}</textarea></label><label class="f">Features &amp; specifications (one per line)<textarea data-k="specs" rows="4">${esc(p.specs.join('\n'))}</textarea></label><label class="f">Ideal for (one per line)<textarea data-k="uses" rows="2">${esc(p.uses.join('\n'))}</textarea></label>
+<label style="display:flex;gap:10px;align-items:center;justify-content:space-between;padding:12px;border:1.5px solid var(--ln);border-radius:12px;margin-bottom:12px"><span><b>Show on website</b><br><span class="sm mu">On: customers see it in the shop. Off: only you see it.</span></span><input type="checkbox" role="switch" data-k="pub" style="width:24px;height:24px" ${p.published ? 'checked' : ''}></label>
+<div class="row"><button class="btn g" data-save>${item ? 'Save product' : 'Add to quotation'}</button><button class="btn o" data-x>Cancel</button></div></div>`;
+  document.body.appendChild(o);
+  const f = k => o.querySelector(`[data-k="${k}"]`);
+  f('stock').value = p.stock || 'in_stock';
+  const show = () => { o.querySelector('[data-ph]').innerHTML = imgs.map((u, i) => `<div class="${i ? '' : 'main'}"><img src="${esc(u.startsWith('data:') ? u : src(u))}" alt="">${i ? '' : '<em>Main</em>'}<span>${i ? `<button type="button" data-main="${i}" aria-label="Make main">★</button>` : ''}<button type="button" data-rm="${i}" aria-label="Remove">✕</button></span></div>`).join(''); };
+  show();
+  o.querySelector('input[type=file]').onchange = async e => { const fs = [...e.target.files]; e.target.value = ''; for (const file of fs) { if (imgs.length >= 12) { toast('Maximum 12 photos', 1); break; } try { imgs.push(await shrink(file)); show(); } catch (x) { toast(x.message, 1); } } };
+  o.onclick = async e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.x !== undefined) o.remove();
+    else if (b.dataset.rm) { imgs.splice(+b.dataset.rm, 1); show(); }
+    else if (b.dataset.main) { imgs.unshift(...imgs.splice(+b.dataset.main, 1)); show(); }
+    else if (b.dataset.save !== undefined) {
+      const name = f('name').value.trim(); if (!name) { toast('Product name is required', 1); return f('name').focus(); }
+      b.disabled = true;
+      try {
+        for (let i = 0; i < imgs.length; i++) if (imgs[i].startsWith('data:')) imgs[i] = (await api('/admin/upload', { body: { data: imgs[i] } })).url;
+        const lines = k => f(k).value.split('\n').map(s => s.trim()).filter(Boolean), price = f('price').value;
+        const body = { name, category: f('category').value, price: item && !price ? p.price : price, stock: f('stock').value, summary: f('summary').value, description: f('description').value, specs: lines('specs'), uses: lines('uses'), images: imgs, published: f('pub').checked };
+        const r = await api('/admin/products' + (item ? '/' + p.id : ''), { method: item ? 'PUT' : 'POST', body });
+        S.prods = (await api('/admin/products')).products;
+        if (item) { item.name = name.slice(0, 200); item.price = +price || 0; }
+        else Q.items.push({ pid: r.id, name, qty: Math.max(1, parseInt(f('qty').value) || 1), price: +price || 0, bought: true });
+        o.remove(); drawItems(); await saveQ(true); toast(body.published ? 'Saved and visible on website' : 'Saved, hidden from website');
+      } catch (x) { toast(x.message, 1); b.disabled = false; }
+    }
+  };
 }
 function calc() {
   const b = Q.items.some(i => i.bought) ? Q.items.filter(i => i.bought) : Q.items, sub = b.reduce((a, i) => a + i.qty * i.price, 0), disc = Math.min(Math.max(+$('#disc').value || 0, 0), sub), rate = Math.max(0, +$('#vat').value || 0), vat = Math.round((sub - disc) * rate) / 100;
@@ -505,7 +547,7 @@ async function emails() {
 }
 
 /* ---------------- settings ---------------- */
-const SF = [['company', 'Company name'], ['address', 'Address'], ['phone', 'Phone / WhatsApp'], ['email', 'Business email (reply-to)'], ['kra_pin', 'KRA PIN (shown on invoices)'], ['currency', 'Currency code (e.g. KES)'], ['vat_rate', 'Default VAT %'], ['notify_email', 'Email me when a new quotation arrives']];
+const SF = [['company', 'Company name'], ['address', 'Address'], ['phone', 'Phone / WhatsApp'], ['email', 'Business email (reply-to)'], ['kra_pin', 'KRA PIN (shown on invoices)'], ['website', 'Website (shown on documents)'], ['quote_terms', 'Quotation terms (delivery, payment, warranty)'], ['currency', 'Currency code (e.g. KES)'], ['vat_rate', 'Default VAT %'], ['notify_email', 'Email me when a new quotation arrives']];
 async function settings() {
   const d = await api('/admin/settings'); S.set = d; const s = d.settings;
   $('#mn').innerHTML = head('Settings') + `<div class="card"><h2 style="margin-bottom:12px">Business &amp; invoice details</h2><div class="grid2">${SF.map(([k, l]) => `<label class="f">${l}<input data-k="${k}" value="${esc(s[k])}"${k === 'email' ? ' readonly title="Fixed business email"' : ''}></label>`).join('')}</div><label class="f">Payment details on invoices (M-Pesa Paybill / bank account)<textarea data-k="payment_info" rows="3">${esc(s.payment_info)}</textarea></label><label class="f">Closing note on invoices<textarea data-k="invoice_note" rows="2">${esc(s.invoice_note)}</textarea></label><button class="btn" id="ss">Save settings</button></div>
