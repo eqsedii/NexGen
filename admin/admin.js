@@ -304,7 +304,8 @@ ${lock ? '' : '<hr style="border:0;border-top:1px solid var(--ln);margin:16px 0"
   let st;
   touch = () => { if (lock) return; $('#sstat').textContent = 'Saving…'; clearTimeout(st); st = setTimeout(async () => { try { await saveQ(true); const s = $('#sstat'); if (s) s.textContent = 'Saved ✓'; } catch (x) { const s = $('#sstat'); if (s) s.textContent = '⚠ ' + x.message; } }, 900); };
   drawItems();
-  const add = (p, txt) => {
+  const add = async (p, txt) => {
+    if (p && p.variants && p.variants.length) { const k = await dlg(`<h2>${esc(p.name)}</h2><p class="mu sm">Choose ${esc(p.optlabel || 'Size')}</p>${p.variants.map((o, i) => `<button class="btn o" data-i="${i}" style="width:100%;margin-top:8px">${esc(o.n)}${o.p ? ' · ' + fmt(o.p) : ''}</button>`).join('')}`, (o, done) => o.querySelectorAll('[data-i]').forEach(b => b.onclick = () => done(+b.dataset.i))); if (k == null) return; const o = p.variants[k]; Q.items.push({ pid: p.id, name: `${p.name} (${o.n})`, qty: 1, price: o.p || 0, bought: true }); drawItems(); touch(); return; }
     let n; if (p) { n = Q.items.findIndex(i => i.pid === p.id); if (n >= 0) Q.items[n].qty++; else { Q.items.push({ pid: p.id, name: p.name, qty: 1, price: p.price || 0, bought: true }); n = Q.items.length - 1; } } else { Q.items.push({ pid: '', name: txt, qty: 1, price: 0, bought: true }); n = Q.items.length - 1; }
     drawItems(); const el = $(`.it[data-n="${n}"]`); if (el) { el.classList.add('flash'); if (!p) $('[data-f=price]', el).focus(); } toast((p ? 'Added: ' + p.name : 'Custom item added') + ' (' + Q.items.length + ' items)'); touch();
   };
@@ -354,6 +355,7 @@ function customProduct(n) {
   document.body.appendChild(o);
   const f = k => o.querySelector(`[data-k="${k}"]`);
   f('stock').value = p.stock || 'in_stock';
+  const opts = optsEditor(f('summary').closest('label'), p);
   const show = () => { o.querySelector('[data-ph]').innerHTML = imgs.map((u, i) => `<div class="${i ? '' : 'main'}"><img src="${esc(u.startsWith('data:') ? u : src(u))}" alt="">${i ? '' : '<em>Main</em>'}<span>${i ? `<button type="button" data-main="${i}" aria-label="Make main">★</button>` : ''}<button type="button" data-rm="${i}" aria-label="Remove">✕</button></span></div>`).join(''); };
   show();
   o.querySelector('input[type=file]').onchange = async e => { const fs = [...e.target.files]; e.target.value = ''; for (const file of fs) { if (imgs.length >= 12) { toast('Maximum 12 photos', 1); break; } try { imgs.push(await shrink(file)); show(); } catch (x) { toast(x.message, 1); } } };
@@ -368,11 +370,11 @@ function customProduct(n) {
       try {
         for (let i = 0; i < imgs.length; i++) if (imgs[i].startsWith('data:')) imgs[i] = (await api('/admin/upload', { body: { data: imgs[i] } })).url;
         const lines = k => f(k).value.split('\n').map(s => s.trim()).filter(Boolean), price = f('price').value;
-        const body = { name, category: f('category').value, price: item && !price ? p.price : price, stock: f('stock').value, summary: f('summary').value, description: f('description').value, specs: lines('specs'), uses: lines('uses'), images: imgs, published: f('pub').checked };
+        const body = { name, category: f('category').value, price: item && !price ? p.price : price, stock: f('stock').value, summary: f('summary').value, description: f('description').value, specs: lines('specs'), uses: lines('uses'), images: imgs, published: f('pub').checked, ...opts() };
         const r = await api('/admin/products' + (item ? '/' + p.id : ''), { method: item ? 'PUT' : 'POST', body });
         S.prods = (await api('/admin/products')).products;
-        if (item) { item.name = name.slice(0, 200); item.price = +price || 0; }
-        else Q.items.push({ pid: r.id, name, qty: Math.max(1, parseInt(f('qty').value) || 1), price: +price || 0, bought: true });
+        if (item) { if (!body.variants.length) { item.name = name.slice(0, 200); item.price = +price || 0; } }
+        else { const x = body.variants[0]; Q.items.push({ pid: r.id, name: x ? `${name} (${x.n})` : name, qty: Math.max(1, parseInt(f('qty').value) || 1), price: +(x ? x.p : price) || 0, bought: true }); }
         o.remove(); drawItems(); await saveQ(true); toast(body.published ? 'Saved and visible on website' : 'Saved, hidden from website');
       } catch (x) { toast(x.message, 1); b.disabled = false; }
     }
@@ -431,10 +433,11 @@ async function products() {
   const d = await api('/admin/products'); S.prods = d.products; S.cats = d.categories; let q = '', c = '', f = '', so = 'name';
   const ph = p => p.images.length > 0, pr = p => p.price > 0;
   const FL = [['', 'All products', () => true], ['nophoto', '📷 No photo', p => !ph(p)], ['noprice', '💰 No price', p => !pr(p)], ['photo_noprice', '🖼️ Has photo, no price', p => ph(p) && !pr(p)], ['price_nophoto', '🏷️ Has price, no photo', p => pr(p) && !ph(p)], ['none', '⚠️ No photo and no price', p => !ph(p) && !pr(p)], ['complete', '✅ Has photo and price', p => ph(p) && pr(p)], ['nodesc', '📝 No description', p => !(p.description || p.summary || '').trim()], ['hidden', '🙈 Hidden from website', p => !p.published], ['live', '🌐 Live on website', p => !!p.published], ['out', '❌ Out of stock', p => p.stock === 'out_of_stock'], ['order', '🚚 On order', p => p.stock === 'on_order']];
+  [...new Set(S.prods.map(p => p.sub).filter(Boolean))].sort().forEach(x => FL.push(['s:' + x, '🗂️ ' + x, p => p.sub === x]));
   const SO = [['name', 'Sort: A to Z'], ['name_d', 'Sort: Z to A'], ['price_a', 'Sort: price low to high'], ['price_d', 'Sort: price high to low'], ['new', 'Sort: newest first'], ['photos', 'Sort: most photos first']];
   const cmp = { name: (a, b) => a.name.localeCompare(b.name), name_d: (a, b) => b.name.localeCompare(a.name), price_a: (a, b) => (a.price > 0 ? a.price : 1e12) - (b.price > 0 ? b.price : 1e12), price_d: (a, b) => (b.price || 0) - (a.price || 0), new: (a, b) => String(b.created || '').localeCompare(String(a.created || '')), photos: (a, b) => b.images.length - a.images.length };
   $('#mn').innerHTML = head('Products', '<button class="btn s d" id="pall">🗑 Delete all</button><a class="btn" href="#/products/new">➕ Add product</a>') + `<div class="row" style="margin-bottom:10px"><input id="ps" placeholder="🔍 Search products…" style="flex:2;min-width:160px"><select id="pc" style="flex:1;min-width:140px"><option value="">All categories</option>${S.cats.map(x => `<option>${esc(x)}</option>`).join('')}</select></div><div class="row" style="margin-bottom:14px"><select id="pf" style="flex:1;min-width:170px">${FL.map(([k, l, fn]) => `<option value="${k}">${l} (${S.prods.filter(fn).length})</option>`).join('')}</select><select id="po" style="flex:1;min-width:160px">${SO.map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></div><p class="sm mu" id="pn"></p><div class="pg" id="pg"></div>`;
-  const draw = () => { const fn = FL.find(x => x[0] === f)[2], l = S.prods.filter(p => (!c || p.category === c) && (!q || (p.name + p.category).toLowerCase().includes(q)) && fn(p)).sort(cmp[so]); $('#pn').textContent = l.length + ' product' + (l.length === 1 ? '' : 's'); $('#pg').innerHTML = l.map(p => `<div class="pc" data-go="#/products/${p.id}" style="cursor:pointer"><div class="im" style="${p.images[0] ? `background-image:url('${esc(src(p.images[0]))}')` : ''}">${p.images[0] ? '' : '📷 No photo yet'}</div><div class="bd"><b>${esc(p.name)}</b><span class="mu sm">${esc(p.category)}</span><span><b style="color:var(--green)">${p.price ? f0(p.price).replace(S.cur, 'KSh') : '<span class="mu">No price</span>'}</b></span><span><span class="chip ${p.published ? 'live' : 'hidden'}">${p.published ? 'Live' : 'Hidden'}</span> <span class="chip">${p.images.length} photo${p.images.length === 1 ? '' : 's'}</span>${p.stock === 'out_of_stock' ? ' <span class="chip failed">Out of stock</span>' : ''}</span><span style="margin-top:6px">${DB_('', 'data-pd', p.id, '🗑 Delete')}</span></div></div>`).join('') || '<div class="empty">No products match.</div>'; };
+  const draw = () => { const fn = FL.find(x => x[0] === f)[2], l = S.prods.filter(p => (!c || p.category === c) && (!q || (p.name + p.category + (p.sub || '')).toLowerCase().includes(q)) && fn(p)).sort(cmp[so]); $('#pn').textContent = l.length + ' product' + (l.length === 1 ? '' : 's'); $('#pg').innerHTML = l.map(p => `<div class="pc" data-go="#/products/${p.id}" style="cursor:pointer"><div class="im" style="${p.images[0] ? `background-image:url('${esc(src(p.images[0]))}')` : ''}">${p.images[0] ? '' : '📷 No photo yet'}</div><div class="bd"><b>${esc(p.name)}</b><span class="mu sm">${esc(p.category)}${p.sub ? ' › ' + esc(p.sub) : ''}${p.variants.length ? ` · ${p.variants.length} options` : ''}</span><span><b style="color:var(--green)">${p.price ? f0(p.price).replace(S.cur, 'KSh') : '<span class="mu">No price</span>'}</b></span><span><span class="chip ${p.published ? 'live' : 'hidden'}">${p.published ? 'Live' : 'Hidden'}</span> <span class="chip">${p.images.length} photo${p.images.length === 1 ? '' : 's'}</span>${p.stock === 'out_of_stock' ? ' <span class="chip failed">Out of stock</span>' : ''}</span><span style="margin-top:6px">${DB_('', 'data-pd', p.id, '🗑 Delete')}</span></div></div>`).join('') || '<div class="empty">No products match.</div>'; };
   $('#mn').onclick = async e => {
     const x = e.target.closest('[data-pd]'), all = e.target.closest('#pall');
     try {
@@ -471,6 +474,17 @@ async function inventory() {
   };
   draw();
 }
+/* sub-category + sizes/types editor, shared by the product page and the quotation pop-up */
+function optsEditor(before, p) {
+  const d = document.createElement('div'), subs = [...new Set((S.prods || []).map(x => x.sub).filter(Boolean))];
+  d.innerHTML = `<label class="f">Sub-category<input class="os" list="osl" value="${esc(p.sub || '')}" placeholder="e.g. Centrifuges"><datalist id="osl">${subs.map(x => `<option value="${esc(x)}">`).join('')}</datalist></label><label style="display:flex;gap:10px;align-items:center;margin:8px 0 12px"><input type="checkbox" class="on" style="width:22px;height:22px" ${p.variants && p.variants.length ? 'checked' : ''}> <b>Has sizes / types</b></label><div class="box"><label class="f">Option name<input class="ol" value="${esc(p.optlabel || 'Size')}" placeholder="Size, Type, Measurement"></label><div class="rows"></div><button type="button" class="btn s o more" style="margin-bottom:12px">＋ Add another</button><p class="sm mu">The prices here replace the single price.</p></div>`;
+  before.before(d);
+  const q = s => d.querySelector(s), row = (o = {}) => { const r = document.createElement('div'); r.style.cssText = 'display:flex;gap:6px;margin-bottom:6px'; r.innerHTML = `<input aria-label="Size or type" placeholder="e.g. Medium" style="flex:1;min-width:0" value="${esc(o.n || '')}"><input aria-label="Price" type="number" min="0" placeholder="Price" style="width:100px" value="${o.p ?? ''}"><button type="button" class="btn s o">✕</button>`; r.lastChild.onclick = () => r.remove(); q('.rows').appendChild(r); };
+  (p.variants && p.variants.length ? p.variants : [{}]).forEach(row);
+  const show = () => q('.box').style.display = q('.on').checked ? '' : 'none'; show();
+  q('.on').onchange = show; q('.more').onclick = () => row();
+  return () => ({ sub: q('.os').value, optlabel: q('.ol').value, variants: q('.on').checked ? [...q('.rows').children].map(r => ({ n: r.children[0].value.trim(), p: r.children[1].value })).filter(x => x.n) : [] });
+}
 function shrink(file, max = 1600) {
   return new Promise((ok, no) => { const u = URL.createObjectURL(file), i = new Image(); i.onload = () => { const k = Math.min(1, max / Math.max(i.width, i.height)), cv = document.createElement('canvas'); cv.width = Math.round(i.width * k); cv.height = Math.round(i.height * k); const x = cv.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, cv.width, cv.height); x.drawImage(i, 0, 0, cv.width, cv.height); URL.revokeObjectURL(u); ok(cv.toDataURL('image/jpeg', .85)); }; i.onerror = () => no(new Error('That file is not a usable image.')); i.src = u; });
 }
@@ -484,6 +498,7 @@ async function product(id) {
 <label class="f" style="display:flex;gap:8px;align-items:center;font-size:14px;color:var(--tx)"><input type="checkbox" id="p_pub" ${p.published ? 'checked' : ''}> Show this product on the website</label>
 <div class="row"><button class="btn g" id="psv">${isNew ? 'Add product' : 'Save changes'}</button><a class="btn o" href="#/products">Cancel</a><span class="sp"></span>${isNew ? '' : '<button class="btn d s" id="pdel">Delete</button>'}</div></div>`;
   $('#p_stock').value = p.stock || 'in_stock';
+  const opts = optsEditor($('#p_sum').closest('label'), p);
   const draw = () => { $('#phs').innerHTML = imgs.map((u, n) => `<div class="${n ? '' : 'main'}"><img src="${esc(src(u))}" alt="">${n ? '' : '<em>Main</em>'}<span><button data-mv="${n}:-1" ${n ? '' : 'disabled'} aria-label="Move earlier">◀</button><button data-rm="${n}" aria-label="Remove">✕</button><button data-mv="${n}:1" ${n < imgs.length - 1 ? '' : 'disabled'} aria-label="Move later">▶</button></span></div>`).join('') || '<p class="mu sm" style="grid-column:1/-1">No photos yet.</p>'; };
   draw();
   $('#mn').onchange = async e => {
@@ -498,7 +513,7 @@ async function product(id) {
     else if (t.id === 'pdel') { if (await askDelete('Delete this product and its photos?')) { await api('/admin/products/' + p.id, { method: 'DELETE' }); toast('Product deleted'); location.hash = '#/products'; } }
     else if (t.id === 'psv') {
       t.disabled = true;
-      try { const body = { name: $('#p_name').value, category: $('#p_cat').value, price: $('#p_price').value, stock: $('#p_stock').value, summary: $('#p_sum').value, description: $('#p_desc').value, specs: lines('p_specs'), uses: lines('p_uses'), images: imgs, published: $('#p_pub').checked }; await api('/admin/products' + (isNew ? '' : '/' + p.id), { method: isNew ? 'POST' : 'PUT', body }); toast(isNew ? 'Product added' : 'Product saved'); location.hash = '#/products'; }
+      try { const body = { name: $('#p_name').value, category: $('#p_cat').value, price: $('#p_price').value, stock: $('#p_stock').value, summary: $('#p_sum').value, description: $('#p_desc').value, specs: lines('p_specs'), uses: lines('p_uses'), images: imgs, published: $('#p_pub').checked, ...opts() }; await api('/admin/products' + (isNew ? '' : '/' + p.id), { method: isNew ? 'POST' : 'PUT', body }); toast(isNew ? 'Product added' : 'Product saved'); location.hash = '#/products'; }
       catch (x) { toast(x.message, 1); t.disabled = false; }
     }
   };
