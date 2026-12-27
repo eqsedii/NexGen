@@ -66,10 +66,10 @@ const RM=matchMedia('(prefers-reduced-motion:reduce)').matches;
 /* ---------- loader: video card + ECG progress + status messages ---------- */
 const LD=$('#ld'),LV=$('video',LD),LM=$('.lm span',LD),LP=$('.lm b',LD),MSG=['Preparing equipment','Checking stock','Sterilising instruments','Ready for you'];
 let raf,busy=0,seen=0;try{seen=sessionStorage.getItem('ng')}catch(e){}
-function lstart(ms){LD.style.setProperty('--d',ms+'ms');LD.classList.remove('on');void LD.offsetWidth;LD.classList.add('on');try{LV.currentTime=0;LV.play().catch(()=>{})}catch(e){}
+function lstart(ms){LD.style.setProperty('--d',ms+'ms');LD.classList.remove('on');void LD.offsetWidth;LD.classList.add('on');try{LV.currentTime=ms<2000?1.3:0;LV.play().catch(()=>{})}catch(e){}
 const t0=performance.now();let k=-1;cancelAnimationFrame(raf);(function step(){const p=Math.min((performance.now()-t0)/ms,1);LP.textContent=Math.round(p*100)+'%';const i=Math.min(MSG.length-1,Math.floor(p*MSG.length));if(i!==k){k=i;LM.textContent=MSG[i]}if(p<1&&LD.classList.contains('on'))raf=requestAnimationFrame(step)})()}
 function lstop(){LD.classList.remove('on');cancelAnimationFrame(raf);try{LV.pause()}catch(e){}}
-const minT=seen?700:3000,T0=Date.now();try{sessionStorage.setItem('ng','1')}catch(e){}
+const minT=seen?700:3200,T0=Date.now();try{sessionStorage.setItem('ng','1')}catch(e){}
 lstart(minT);const done=()=>setTimeout(lstop,Math.max(0,minT-(Date.now()-T0)));
 document.readyState==='complete'?done():addEventListener('load',done);setTimeout(lstop,6500);
 addEventListener('pageshow',e=>{if(e.persisted){busy=0;lstop()}});
