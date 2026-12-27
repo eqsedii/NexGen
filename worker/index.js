@@ -432,7 +432,7 @@ export default {
       const out = await hit.fn({ req, url, params, body, admin, ip, ctx }); return out instanceof Response ? out : J(out, 200, cors);
     } catch (e) {
       const code = e instanceof HE ? e.c : 500; if (code === 500) console.error(e);
-      return J({ error: code === 500 ? 'Something went wrong on the server.' : e.message }, code, cors);
+      return J({ error: code === 500 ? 'Something went wrong on the server.' : e.message, ...(code === 500 && p === '/api/auth/state' ? { detail: String(e && e.message).slice(0, 300), version: 'check-1' } : {}) }, code, cors);
     }
   }
 };
