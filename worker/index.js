@@ -40,8 +40,14 @@ const init = () => ready || (ready = (async () => {
     for (let i = 0; i < SEED.length; i += 25) await DB.batch(SEED.slice(i, i + 25).map(p => DB.prepare(ins).bind(...norm([p.id, p.name, p.category, p.summary, p.description, JSON.stringify(p.specs), JSON.stringify(p.uses), p.price, JSON.stringify(p.images), t, t]))));
   }
   await DB.prepare("insert or ignore into settings values('seeded','1')").run();
-  for (const c of ["sub text default ''", "optlabel text default ''", "variants text default '[]'"]) { try { await DB.prepare('alter table products add column ' + c).run(); } catch {} }
-  if (!(await q1("select 1 x from settings where k='variants_v1'"))) { await groupVariants(); await run("insert or ignore into settings values('variants_v1','1')"); }
+  // Optional upgrade for sizes/types. It must never stop the site or admin from loading.
+  try {
+    if (!(await q1("select 1 x from settings where k='variants_v1'"))) {
+      for (const c of ["sub text default ''", "optlabel text default ''", "variants text default '[]'"]) { try { await DB.prepare('alter table products add column ' + c).run(); } catch {} }
+      await groupVariants();
+      await run("insert or ignore into settings values('variants_v1','1')");
+    }
+  } catch (e) { console.log('sizes upgrade will retry:', e.message); }
 })().catch(e => { ready = null; throw e; }));
 
 /* One-time tidy-up: listings that differ only by size/type become one listing with options. Old ones are hidden, not deleted. */
