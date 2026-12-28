@@ -209,14 +209,14 @@ function authView(mode, note, kind) {
 }
 
 /* ---------------- shell & router ---------------- */
-const NAV = [['#/', 'Dashboard', '📊'], ['#/quotations', 'Quotations', '📝'], ['#/invoices', 'Invoices', '🧾'], ['#/products', 'Products', '📦'], ['#/inventory', 'Inventory', '🏷️'], ['#/customers', 'Customers', '👥'], ['#/emails', 'Email log', '✉️'], ['#/settings', 'Settings', '⚙️']];
+const NAV = [['#/', 'Dashboard', '📊'], ['#/quotations', 'Quotations', '📝'], ['#/invoices', 'Invoices', '🧾'], ['#/products', 'Products', '📦'], ['#/quoteproducts', 'Quote products', '🧩'], ['#/inventory', 'Inventory', '🏷️'], ['#/customers', 'Customers', '👥'], ['#/emails', 'Email log', '✉️'], ['#/settings', 'Settings', '⚙️']];
 function shell() {
   $('#app').innerHTML = `<div class="top"><button class="burger" id="bg" aria-label="Menu">☰</button><div class="brand"><img src="/media/logo-round.png" alt=""><div><b>NexGen</b><small>ADMIN MANAGEMENT SYSTEM</small></div></div><span class="sp"></span><span class="who">${esc(S.email)}</span><button class="btn s o" id="lo">Sign out</button></div><div class="shell"><nav class="side" id="sd">${NAV.map(n => `<a href="${n[0]}" data-n="${n[0]}">${n[2]} ${n[1]}</a>`).join('')}<a href="/" target="_blank" rel="noopener" style="margin-top:14px;color:var(--mu)">🌐 View website</a></nav><main id="mn"></main></div><div class="scrim hide" id="sc"></div>`;
   const side = (on) => { $('#sd').classList.toggle('on', on); $('#sc').classList.toggle('hide', !on); };
   $('#bg').onclick = () => side(!$('#sd').classList.contains('on')); $('#sc').onclick = () => side(false); $('#sd').onclick = e => { if (e.target.closest('a')) side(false); };
   $('#lo').onclick = () => signOut();
 }
-const routes = [[/^#\/?$/, dash], [/^#\/quotations$/, quotes], [/^#\/quotations\/(\d+)$/, quote], [/^#\/invoices$/, invoices], [/^#\/products$/, products], [/^#\/products\/([\w-]+)$/, product], [/^#\/inventory$/, inventory], [/^#\/customers$/, customers], [/^#\/emails$/, emails], [/^#\/settings$/, settings]];
+const routes = [[/^#\/?$/, dash], [/^#\/quotations$/, quotes], [/^#\/quotations\/(\d+)$/, quote], [/^#\/invoices$/, invoices], [/^#\/products$/, products], [/^#\/products\/([\w-]+)$/, product], [/^#\/quoteproducts$/, quoteProducts], [/^#\/inventory$/, inventory], [/^#\/customers$/, customers], [/^#\/emails$/, emails], [/^#\/settings$/, settings]];
 async function route() {
   if (!S.token || !$('#mn')) return; const full = location.hash || '#/', h = full.split('?')[0], mn = $('#mn'); S.open = new URLSearchParams(full.split('?')[1] || '').get('open');
   for (const [re, fn] of routes) {
@@ -230,7 +230,7 @@ async function route() {
 addEventListener('hashchange', route);
 document.addEventListener('click', e => { const g = e.target.closest('[data-go]'); if (g && !e.target.closest('a,button')) location.hash = g.dataset.go; });
 async function enter() { const s = await api('/admin/settings'); S.cur = s.settings.currency; S.set = s; shell(); if (!location.hash) location.hash = '#/'; route(); }
-const EMO = { Dashboard: '📊', Quotations: '📝', Invoices: '🧾', Products: '📦', Inventory: '🏷️', Customers: '👥', 'Email log': '✉️', Settings: '⚙️' };
+const EMO = { Dashboard: '📊', Quotations: '📝', Invoices: '🧾', Products: '📦', 'Quote products': '🧩', Inventory: '🏷️', Customers: '👥', 'Email log': '✉️', Settings: '⚙️' };
 const head = (t, extra = '') => `<div class="ph"><h1>${EMO[t] ? EMO[t] + ' ' : ''}${t}</h1><span class="sp"></span>${extra}</div>`;
 
 /* ---------------- dashboard ---------------- */
@@ -370,7 +370,7 @@ function customProduct(n) {
       try {
         for (let i = 0; i < imgs.length; i++) if (imgs[i].startsWith('data:')) imgs[i] = (await api('/admin/upload', { body: { data: imgs[i] } })).url;
         const lines = k => f(k).value.split('\n').map(s => s.trim()).filter(Boolean), price = f('price').value;
-        const body = { name, category: f('category').value, price: item && !price ? p.price : price, stock: f('stock').value, summary: f('summary').value, description: f('description').value, specs: lines('specs'), uses: lines('uses'), images: imgs, published: f('pub').checked, ...opts() };
+        const body = { name, category: f('category').value, price: item && !price ? p.price : price, stock: f('stock').value, summary: f('summary').value, description: f('description').value, specs: lines('specs'), uses: lines('uses'), images: imgs, published: f('pub').checked, custom: true, ...opts() };
         const r = await api('/admin/products' + (item ? '/' + p.id : ''), { method: item ? 'PUT' : 'POST', body });
         S.prods = (await api('/admin/products')).products;
         if (item) { if (!body.variants.length) { item.name = name.slice(0, 200); item.price = +price || 0; } }
@@ -430,14 +430,14 @@ async function invoices() {
 
 /* ---------------- products ---------------- */
 async function products() {
-  const d = await api('/admin/products'); S.prods = d.products; S.cats = d.categories; let q = '', c = '', f = '', so = 'name';
+  const d = await api('/admin/products'); S.prods = d.products; const main = d.products.filter(p => !p.custom || p.published), live = d.products.filter(p => p.published).length; S.cats = d.categories; let q = '', c = '', f = '', so = 'name';
   const ph = p => p.images.length > 0, pr = p => p.price > 0;
   const FL = [['', 'All products', () => true], ['nophoto', '📷 No photo', p => !ph(p)], ['noprice', '💰 No price', p => !pr(p)], ['photo_noprice', '🖼️ Has photo, no price', p => ph(p) && !pr(p)], ['price_nophoto', '🏷️ Has price, no photo', p => pr(p) && !ph(p)], ['none', '⚠️ No photo and no price', p => !ph(p) && !pr(p)], ['complete', '✅ Has photo and price', p => ph(p) && pr(p)], ['nodesc', '📝 No description', p => !(p.description || p.summary || '').trim()], ['hidden', '🙈 Hidden from website', p => !p.published], ['live', '🌐 Live on website', p => !!p.published], ['out', '❌ Out of stock', p => p.stock === 'out_of_stock'], ['order', '🚚 On order', p => p.stock === 'on_order']];
   [...new Set(S.prods.map(p => p.sub).filter(Boolean))].sort().forEach(x => FL.push(['s:' + x, '🗂️ ' + x, p => p.sub === x]));
   const SO = [['name', 'Sort: A to Z'], ['name_d', 'Sort: Z to A'], ['price_a', 'Sort: price low to high'], ['price_d', 'Sort: price high to low'], ['new', 'Sort: newest first'], ['photos', 'Sort: most photos first']];
   const cmp = { name: (a, b) => a.name.localeCompare(b.name), name_d: (a, b) => b.name.localeCompare(a.name), price_a: (a, b) => (a.price > 0 ? a.price : 1e12) - (b.price > 0 ? b.price : 1e12), price_d: (a, b) => (b.price || 0) - (a.price || 0), new: (a, b) => String(b.created || '').localeCompare(String(a.created || '')), photos: (a, b) => b.images.length - a.images.length };
   $('#mn').innerHTML = head('Products', '<button class="btn s d" id="pall">🗑 Delete all</button><a class="btn" href="#/products/new">➕ Add product</a>') + `<div class="row" style="margin-bottom:10px"><input id="ps" placeholder="🔍 Search products…" style="flex:2;min-width:160px"><select id="pc" style="flex:1;min-width:140px"><option value="">All categories</option>${S.cats.map(x => `<option>${esc(x)}</option>`).join('')}</select></div><div class="row" style="margin-bottom:14px"><select id="pf" style="flex:1;min-width:170px">${FL.map(([k, l, fn]) => `<option value="${k}">${l} (${S.prods.filter(fn).length})</option>`).join('')}</select><select id="po" style="flex:1;min-width:160px">${SO.map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></div><p class="sm mu" id="pn"></p><div class="pg" id="pg"></div>`;
-  const draw = () => { const fn = FL.find(x => x[0] === f)[2], l = S.prods.filter(p => (!c || p.category === c) && (!q || (p.name + p.category + (p.sub || '')).toLowerCase().includes(q)) && fn(p)).sort(cmp[so]); $('#pn').textContent = l.length + ' product' + (l.length === 1 ? '' : 's'); $('#pg').innerHTML = l.map(p => `<div class="pc" data-go="#/products/${p.id}" style="cursor:pointer"><div class="im" style="${p.images[0] ? `background-image:url('${esc(src(p.images[0]))}')` : ''}">${p.images[0] ? '' : '📷 No photo yet'}</div><div class="bd"><b>${esc(p.name)}</b><span class="mu sm">${esc(p.category)}${p.sub ? ' › ' + esc(p.sub) : ''}${p.variants.length ? ` · ${p.variants.length} options` : ''}</span><span><b style="color:var(--green)">${p.price ? f0(p.price).replace(S.cur, 'KSh') : '<span class="mu">No price</span>'}</b></span><span><span class="chip ${p.published ? 'live' : 'hidden'}">${p.published ? 'Live' : 'Hidden'}</span> <span class="chip">${p.images.length} photo${p.images.length === 1 ? '' : 's'}</span>${p.stock === 'out_of_stock' ? ' <span class="chip failed">Out of stock</span>' : ''}</span><span style="margin-top:6px">${DB_('', 'data-pd', p.id, '🗑 Delete')}</span></div></div>`).join('') || '<div class="empty">No products match.</div>'; };
+  const draw = () => { const fn = FL.find(x => x[0] === f)[2], l = main.filter(p => (!c || p.category === c) && (!q || (p.name + p.category + (p.sub || '')).toLowerCase().includes(q)) && fn(p)).sort(cmp[so]); $('#pn').textContent = live + ' live on website'; $('#pg').innerHTML = l.map(p => `<div class="pc" data-go="#/products/${p.id}" style="cursor:pointer"><div class="im" style="${p.images[0] ? `background-image:url('${esc(src(p.images[0]))}')` : ''}">${p.images[0] ? '' : '📷 No photo yet'}</div><div class="bd"><b>${esc(p.name)}</b><span class="mu sm">${esc(p.category)}${p.sub ? ' › ' + esc(p.sub) : ''}${p.variants.length ? ` · ${p.variants.length} options` : ''}</span><span><b style="color:var(--green)">${p.price ? f0(p.price).replace(S.cur, 'KSh') : '<span class="mu">No price</span>'}</b></span><span><span class="chip ${p.published ? 'live' : 'hidden'}">${p.published ? 'Live' : 'Hidden'}</span> <span class="chip">${p.images.length} photo${p.images.length === 1 ? '' : 's'}</span>${p.stock === 'out_of_stock' ? ' <span class="chip failed">Out of stock</span>' : ''}</span><span style="margin-top:6px">${DB_('', 'data-pd', p.id, '🗑 Delete')}</span></div></div>`).join('') || '<div class="empty">No products match.</div>'; };
   $('#mn').onclick = async e => {
     const x = e.target.closest('[data-pd]'), all = e.target.closest('#pall');
     try {
@@ -488,6 +488,17 @@ function optsEditor(before, p) {
 function shrink(file, max = 1600) {
   return new Promise((ok, no) => { const u = URL.createObjectURL(file), i = new Image(); i.onload = () => { const k = Math.min(1, max / Math.max(i.width, i.height)), cv = document.createElement('canvas'); cv.width = Math.round(i.width * k); cv.height = Math.round(i.height * k); const x = cv.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, cv.width, cv.height); x.drawImage(i, 0, 0, cv.width, cv.height); URL.revokeObjectURL(u); ok(cv.toDataURL('image/jpeg', .85)); }; i.onerror = () => no(new Error('That file is not a usable image.')); i.src = u; });
 }
+/* ---------------- products added inside quotations ---------------- */
+async function quoteProducts() {
+  const d = await api('/admin/products'); S.prods = d.products; S.cur = S.cur || 'KES';
+  const list = () => S.prods.filter(p => p.custom), price = p => p.price ? 'KSh ' + Number(p.price).toLocaleString('en-US') : 'No price';
+  $('#mn').innerHTML = head('Quote products') + '<p class="mu sm" style="margin:-6px 0 12px">Products you added inside quotations. Switch one on to show it on the website.</p><div class="card" id="qpl"></div>';
+  const draw = () => { $('#qpl').innerHTML = list().map(p => `<div class="li" style="cursor:default;flex-wrap:wrap" data-id="${esc(p.id)}"><div style="width:56px;height:56px;border-radius:10px;background:#eef2f9 center/cover;${p.images[0] ? `background-image:url('${esc(src(p.images[0]))}')` : ''}"></div><div class="main"><b>${esc(p.name)}</b><span class="mu sm">${price(p)}</span></div><div class="row" style="width:100%"><button class="btn s o" data-a="view">👁 Preview</button><a class="btn s o" href="#/products/${esc(p.id)}">✏️ Edit</a><span class="sp"></span><label class="sm" style="display:flex;gap:6px;align-items:center">On website <input type="checkbox" role="switch" style="width:22px;height:22px" ${p.published ? 'checked' : ''}></label></div></div>`).join('') || '<div class="empty">None yet. Use “Add custom product” inside a quotation.</div>'; };
+  draw();
+  const find = el => S.prods.find(p => p.id === el.closest('[data-id]').dataset.id);
+  $('#qpl').onchange = async e => { const p = find(e.target), on = e.target.checked; try { await api(`/admin/products/${p.id}/live`, { body: { published: on } }); p.published = on ? 1 : 0; toast(on ? 'Now on the website' : 'Removed from the website'); } catch (x) { e.target.checked = !on; toast(x.message, 1); } };
+  $('#qpl').onclick = e => { if (!e.target.closest('[data-a=view]')) return; const p = find(e.target); modal(`<div class="row"><h2>${esc(p.name)}</h2><span class="sp"></span><button class="btn s o" data-close>Close</button></div><p class="mu sm">${esc(p.category)}${p.sub ? ' › ' + esc(p.sub) : ''}</p><div class="ph2">${p.images.map(u => `<div><img src="${esc(src(u))}" alt=""></div>`).join('') || '<p class="mu sm">No photos</p>'}</div><p><b>${price(p)}</b></p>${p.variants.map(o => `<p class="sm">${esc(p.optlabel || 'Size')}: ${esc(o.n)}${o.p ? ' · KSh ' + Number(o.p).toLocaleString('en-US') : ''}</p>`).join('')}<p>${esc(p.summary)}</p><p style="white-space:pre-line">${esc(p.description)}</p><ul>${p.specs.map(x => `<li>${esc(x)}</li>`).join('')}</ul>`); };
+}
 async function product(id) {
   const d = await api('/admin/products'); S.prods = d.products; S.cats = d.categories; const isNew = id === 'new';
   const p = isNew ? { name: '', category: '', summary: '', description: '', specs: [], uses: [], price: '', stock: 'in_stock', images: [], published: 1 } : S.prods.find(x => x.id === id);
@@ -513,7 +524,7 @@ async function product(id) {
     else if (t.id === 'pdel') { if (await askDelete('Delete this product and its photos?')) { await api('/admin/products/' + p.id, { method: 'DELETE' }); toast('Product deleted'); location.hash = '#/products'; } }
     else if (t.id === 'psv') {
       t.disabled = true;
-      try { const body = { name: $('#p_name').value, category: $('#p_cat').value, price: $('#p_price').value, stock: $('#p_stock').value, summary: $('#p_sum').value, description: $('#p_desc').value, specs: lines('p_specs'), uses: lines('p_uses'), images: imgs, published: $('#p_pub').checked, ...opts() }; await api('/admin/products' + (isNew ? '' : '/' + p.id), { method: isNew ? 'POST' : 'PUT', body }); toast(isNew ? 'Product added' : 'Product saved'); location.hash = '#/products'; }
+      try { const body = { name: $('#p_name').value, category: $('#p_cat').value, price: $('#p_price').value, stock: $('#p_stock').value, summary: $('#p_sum').value, description: $('#p_desc').value, specs: lines('p_specs'), uses: lines('p_uses'), images: imgs, published: $('#p_pub').checked, ...opts() }; await api('/admin/products' + (isNew ? '' : '/' + p.id), { method: isNew ? 'POST' : 'PUT', body }); toast(isNew ? 'Product added' : 'Product saved'); location.hash = p.custom ? '#/quoteproducts' : '#/products'; }
       catch (x) { toast(x.message, 1); t.disabled = false; }
     }
   };
