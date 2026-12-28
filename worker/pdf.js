@@ -54,7 +54,7 @@ export function buildPdf(doc, s, logo) {
     pg = []; pages.push(pg);
     if (logo) pg.push(`q ${logoW} 0 0 ${logoH.toFixed(2)} ${M} ${Y(M + 8 + logoH)} cm /Im1 Do Q`); else T(M, M + 30, s.company || '', 15, { bold: 1, color: G });
     T(R, M + 18, doc.kind, 22, { bold: 1, color: G, align: 'right' });
-    const meta = [[Q ? 'Quote No' : 'Invoice No', doc.no], [Q ? 'Date' : 'Invoice Date', doc.date], Q ? ['Valid Until', doc.until] : ['Payment Method', doc.method], !Q && doc.ref && ['Payment Ref', doc.ref], !Q && doc.qno && ['Reference Quote', doc.qno], !Q && ['Status', 'PAID'], ['Prepared By', Q ? 'Sales Department' : 'Billing & Finance Department']].filter(Boolean);
+    const meta = [[Q ? 'Quote No' : 'Invoice No', doc.no], [Q ? 'Date' : 'Invoice Date', doc.date], Q ? ['Valid Until', doc.until] : ['Payment Method', doc.method], !Q && doc.ref && ['Payment Ref', doc.ref], !Q && doc.qno && ['Reference Quote', doc.qno], !Q && ['Status', 'PAID'], ['Prepared By', Q ? 'Sales & Quotations Department' : 'Billing & Finance Department']].filter(Boolean);
     meta.forEach(([a, b], k) => { const v = String(b || '-'), y = M + 35 + k * 12; T(R, y, v, 9, { align: 'right' }); T(R - width(v, 9) - 3, y, a + ':', 9, { bold: 1, align: 'right' }); });
     const y = M + 35 + meta.length * 12; Ln(M, y, R, y); return y;
   };
@@ -65,11 +65,12 @@ export function buildPdf(doc, s, logo) {
   };
 
   let y = header() + 18;
-  const half = CW / 2 - 14;
-  const block = (x, title, lines) => { T(x, y, title, 10, { bold: 1, color: G }); let yy = y + 14; for (const l of lines.filter(Boolean)) for (const w of wrap(l, 9, false, half)) { T(x, yy, w, 9); yy += 12; } return yy; };
-  const h1 = block(M, Q ? 'QUOTATION FOR:' : 'BILLED TO:', [doc.org, doc.org ? 'Attn: ' + doc.name : doc.name, doc.location, doc.phone, doc.email]);
-  const h2 = block(M + CW / 2 + 14, 'COMPANY DETAILS:', [s.company, s.address, 'Email: ' + s.email, 'Tel: ' + s.phone, s.kra_pin && 'PIN: ' + s.kra_pin, s.website]);
-  const h = Math.max(h1, h2); Ln(M + CW / 2, y - 8, M + CW / 2, h - 6); Ln(M, h, R, h); y = tableHead(h + 10);
+  // COMPANY DETAILS starts directly under the P of "Prepared By" and may run into the right margin
+  const cx = R - width(Q ? 'Sales & Quotations Department' : 'Billing & Finance Department', 9) - 3 - width('Prepared By:', 9, true);
+  const block = (x, max, title, lines) => { T(x, y, title, 10, { bold: 1, color: G }); let yy = y + 14; for (const l of lines.filter(Boolean)) for (const w of wrap(l, 9, false, max)) { T(x, yy, w, 9); yy += 12; } return yy; };
+  const h1 = block(M, cx - 24 - M, Q ? 'QUOTATION FOR:' : 'BILLED TO:', [doc.org, doc.org ? 'Attn: ' + doc.name : doc.name, doc.location, doc.phone, doc.email]);
+  const h2 = block(cx, PW - 13 - cx, 'COMPANY DETAILS:', [s.company, s.address, 'Email: ' + s.email, 'Tel: ' + s.phone, s.kra_pin && 'PIN: ' + s.kra_pin, s.website]);
+  const h = Math.max(h1, h2); Ln(cx - 12, y - 8, cx - 12, h - 6); Ln(M, h, R, h); y = tableHead(h + 10);
 
   (doc.items || []).forEach((i, n) => {
     const ls = wrap(i.name, 9, false, nameW), rh = ls.length * 11 + 9, tbc = Q && !(i.price > 0);
@@ -97,13 +98,13 @@ export function buildPdf(doc, s, logo) {
   foot.forEach(([l, b], k) => T(M, y + k * 12, l, b ? 10 : 9, { bold: b, color: b ? G : DARK }));
   Ln(R - 160, y + 26, R, y + 26, GREY); T(R - 80, y + 39, 'Authorized Signature', 9, { align: 'center' });
 
-  pages.forEach((p, k) => { pg = p; Ln(M, PH - M - 16, R, PH - M - 16, G, 0.8); T(PW / 2, PH - M - 4, [s.company, 'Advancing healthcare every day', s.website].filter(Boolean).join('  \u2022  '), 7.5, { color: G, align: 'center' }); if (pages.length > 1) T(R, PH - M + 10, `Page ${k + 1} of ${pages.length}`, 7.5, { color: GREY, align: 'right' }); });
+  pages.forEach((p, k) => { pg = p; pg.push(`q ${rgb('#c3d9cd')} RG 2 w 9 9 ${(PW - 18).toFixed(2)} ${(PH - 18).toFixed(2)} re S ${rgb('#e2ede7')} RG 0.8 w 12.5 12.5 ${(PW - 25).toFixed(2)} ${(PH - 25).toFixed(2)} re S Q`); if (logo && logo.wm) { const w = 340, h = w * logo.wm.h / logo.wm.w; pg.push(`q /GS1 gs ${w} 0 0 ${h.toFixed(2)} ${((PW - w) / 2).toFixed(2)} ${((PH - h) / 2).toFixed(2)} cm /Im2 Do Q`); } Ln(M, PH - M - 16, R, PH - M - 16, G, 0.8); T(PW / 2, PH - M - 4, [s.company, 'Advancing healthcare every day', s.website].filter(Boolean).join('  \u2022  '), 7.5, { color: G, align: 'center' }); if (pages.length > 1) T(R, PH - M + 10, `Page ${k + 1} of ${pages.length}`, 7.5, { color: GREY, align: 'right' }); });
 
   // assemble the PDF file
   const enc = new TextEncoder(), chunks = []; let len = 0; const offs = [];
   const put = d => { const b = typeof d === 'string' ? enc.encode(d) : d; chunks.push(b); len += b.length; };
   const obj = (n, body) => { offs[n] = len; put(`${n} 0 obj\n`); put(body); put('\nendobj\n'); };
-  const nP = pages.length, firstPage = 6, imgObj = firstPage + nP * 2;
+  const nP = pages.length, firstPage = 6, imgObj = firstPage + nP * 2, wm = logo && logo.wm;
   put('%PDF-1.4\n%\xe2\xe3\xcf\xd3\n');
   obj(1, '<< /Type /Catalog /Pages 2 0 R >>');
   obj(2, `<< /Type /Pages /Count ${nP} /Kids [${pages.map((_, k) => `${firstPage + k * 2} 0 R`).join(' ')}] >>`);
@@ -112,11 +113,12 @@ export function buildPdf(doc, s, logo) {
   obj(5, `<< /Title ${hexs(doc.kind + ' ' + doc.no)} /Producer (NexGen) >>`);
   pages.forEach((p, k) => {
     const pn = firstPage + k * 2, stream = p.join('\n');
-    obj(pn, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PW} ${PH}] /Contents ${pn + 1} 0 R /Resources << /Font << /F1 3 0 R /F2 4 0 R >>${logo ? ' /XObject << /Im1 ' + imgObj + ' 0 R >>' : ''} >> >>`);
+    obj(pn, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PW} ${PH}] /Contents ${pn + 1} 0 R /Resources << /Font << /F1 3 0 R /F2 4 0 R >>${logo ? ' /XObject << /Im1 ' + imgObj + ' 0 R' + (wm ? ' /Im2 ' + (imgObj + 1) + ' 0 R' : '') + ' >>' : ''}${wm ? ' /ExtGState << /GS1 << /ca 0.09 /BM /Multiply >> >>' : ''} >> >>`);
     const sb = enc.encode(stream); offs[pn + 1] = len; put(`${pn + 1} 0 obj\n<< /Length ${sb.length} >>\nstream\n`); put(sb); put('\nendstream\nendobj\n');
   });
-  if (logo) { offs[imgObj] = len; put(`${imgObj} 0 obj\n<< /Type /XObject /Subtype /Image /Width ${logo.w} /Height ${logo.h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode /DecodeParms << /Predictor 15 /Colors 3 /BitsPerComponent 8 /Columns ${logo.w} >> /Length ${logo.data.length} >>\nstream\n`); put(logo.data); put('\nendstream\nendobj\n'); }
-  const total = (logo ? imgObj : imgObj - 1) + 1, xref = len;
+  const image = (n, im) => { offs[n] = len; put(`${n} 0 obj\n<< /Type /XObject /Subtype /Image /Width ${im.w} /Height ${im.h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode /DecodeParms << /Predictor 15 /Colors 3 /BitsPerComponent 8 /Columns ${im.w} >> /Length ${im.data.length} >>\nstream\n`); put(im.data); put('\nendstream\nendobj\n'); };
+  if (logo) image(imgObj, logo); if (wm) image(imgObj + 1, wm);
+  const total = imgObj + (logo ? 1 : 0) + (wm ? 1 : 0), xref = len;
   put(`xref\n0 ${total}\n0000000000 65535 f \n`); for (let n = 1; n < total; n++) put(String(offs[n]).padStart(10, '0') + ' 00000 n \n');
   put(`trailer\n<< /Size ${total} /Root 1 0 R /Info 5 0 R >>\nstartxref\n${xref}\n%%EOF`);
   const out = new Uint8Array(len); let o = 0; for (const c of chunks) { out.set(c, o); o += c.length; } return out;
