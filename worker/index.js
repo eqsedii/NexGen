@@ -48,6 +48,16 @@ const init = () => ready || (ready = (async () => {
       await run("insert or ignore into settings values('variants_v1','1')");
     }
   } catch (e) { console.log('sizes upgrade will retry:', e.message); }
+  try {
+    if (!(await q1("select 1 x from settings where k='custom_v1'"))) {
+      try { await DB.prepare('alter table products add column custom integer default 0').run(); } catch {}
+      // earlier custom items: hidden, not part of the starting catalogue, and used in a quotation
+      const seed = new Set(SEED.map(p => p.id)), used = new Set((await q('select items from quotations')).flatMap(r => JSON.parse(r.items || '[]').map(i => i.pid)));
+      const ids = (await q('select id from products where published=0')).map(r => r.id).filter(id => !seed.has(id) && used.has(id)).slice(0, 30);
+      if (ids.length) await run(`update products set custom=1 where id in (${ids.map(() => '?').join(',')})`, ...ids);
+      await run("insert or ignore into settings values('custom_v1','1')");
+    }
+  } catch (e) { console.log('custom upgrade will retry:', e.message); }
 })().catch(e => { ready = null; throw e; }));
 
 /* One-time tidy-up: listings that differ only by size/type become one listing with options. Old ones are hidden, not deleted. */
@@ -243,7 +253,7 @@ R('GET', '/api/admin/dashboard', async () => {
   const rev = Object.fromEntries((await q('select substr(pay_date,1,7) m,sum(total) t from invoices group by 1')).map(r => [r.m, r.t]));
   const top = {}; for (const r of (await q('select items from quotations'))) for (const i of JSON.parse(r.items)) top[i.name] = (top[i.name] || 0) + i.qty;
   const mo = (await q1('select coalesce(sum(total),0) t,count(*) c from invoices where substr(pay_date,1,7)=?', m));
-  return { currency: s.currency, newQ: await c1("status='new'"), openQ: await c1("status in('new','in_progress')"), totalQ: await c1('1=1'), products: (await q1('select count(*) c from products')).c, revMonth: mo.t, invMonth: mo.c, revTotal: (await q1('select coalesce(sum(total),0) t from invoices')).t, months: months.map(x => ({ m: x, t: rev[x] || 0 })), top: Object.entries(top).sort((a, b) => b[1] - a[1]).slice(0, 5), recent: (await q('select id,no,created,status,name,org,items,source from quotations order by id desc limit 6')).map(qRow) };
+  return { currency: s.currency, newQ: await c1("status='new'"), openQ: await c1("status in('new','in_progress')"), totalQ: await c1('1=1'), products: (await q1('select count(*) c from products where published=1')).c, revMonth: mo.t, invMonth: mo.c, revTotal: (await q1('select coalesce(sum(total),0) t from invoices')).t, months: months.map(x => ({ m: x, t: rev[x] || 0 })), top: Object.entries(top).sort((a, b) => b[1] - a[1]).slice(0, 5), recent: (await q('select id,no,created,status,name,org,items,source from quotations order by id desc limit 6')).map(qRow) };
 }, 1);
 
 /* admin: products */
@@ -251,7 +261,8 @@ const prodIn = b => { const name = cl(b.name, 160); if (!name) throw new HE(400,
 const saveOpts = (p, id) => run('update products set sub=?,optlabel=?,variants=? where id=?', p.sub, p.optlabel, p.variants, id);
 const dropFiles = async (oldJ, newJ) => { const keep = new Set(JSON.parse(newJ)); for (const u of JSON.parse(oldJ)) if (u.startsWith('/uploads/') && !keep.has(u)) await run('delete from files where id=?', u.slice(9).split('.')[0]); };
 R('GET', '/api/admin/products', async () => ({ products: (await q('select * from products order by category,name')).map(r => ({ ...r, specs: JSON.parse(r.specs), uses: JSON.parse(r.uses), images: JSON.parse(r.images), variants: JSON.parse(r.variants || '[]') })), categories: [...new Set((await q('select distinct category c from products')).map(r => r.c).concat(['Imaging', 'Laboratory', 'Patient Monitoring', 'Theatre & Surgical', 'Hospital Furniture', 'Mobility Aids', 'Dental', 'Consumables']))].sort() }), 1);
-R('POST', '/api/admin/products', async c => { const p = prodIn(c.body); let id = slug(p.name), n = 2; while ((await q1('select 1 from products where id=?', id))) id = slug(p.name) + '-' + n++; (await run('insert into products(id,name,category,summary,description,specs,uses,price,stock,images,published,created,updated) values(?,?,?,?,?,?,?,?,?,?,?,?,?)', id, p.name, p.category, p.summary, p.description, p.specs, p.uses, p.price, p.stock, p.images, p.published, now(), now())); await saveOpts(p, id); return { id }; }, 1);
+R('POST', '/api/admin/products', async c => { const p = prodIn(c.body); let id = slug(p.name), n = 2; while ((await q1('select 1 from products where id=?', id))) id = slug(p.name) + '-' + n++; (await run('insert into products(id,name,category,summary,description,specs,uses,price,stock,images,published,created,updated) values(?,?,?,?,?,?,?,?,?,?,?,?,?)', id, p.name, p.category, p.summary, p.description, p.specs, p.uses, p.price, p.stock, p.images, p.published, now(), now())); await saveOpts(p, id); if (c.body.custom) await run('update products set custom=1 where id=?', id); return { id }; }, 1);
+R('POST', '/api/admin/products/:id/live', async c => { await run('update products set published=?,updated=? where id=?', c.body.published ? 1 : 0, now(), c.params.id); return { ok: true }; }, 1);
 R('PUT', '/api/admin/products/:id', async c => { const o = (await q1('select * from products where id=?', c.params.id)); if (!o) throw new HE(404, 'Not found'); const p = prodIn(c.body); (await run('update products set name=?,category=?,summary=?,description=?,specs=?,uses=?,price=?,stock=?,images=?,published=?,updated=? where id=?', p.name, p.category, p.summary, p.description, p.specs, p.uses, p.price, p.stock, p.images, p.published, now(), o.id)); await saveOpts(p, o.id); (await dropFiles(o.images, p.images)); return { ok: true }; }, 1);
 R('DELETE', '/api/admin/products/:id', async c => { const o = (await q1('select * from products where id=?', c.params.id)); if (o) { (await run('delete from products where id=?', o.id)); (await run('delete from inventory where pid=?', o.id)); (await run('delete from stock_log where pid=?', o.id)); (await dropFiles(o.images, '[]')); } return { ok: true }; }, 1);
 R('DELETE', '/api/admin/products', async () => { const n = (await run('delete from products')).changes; await run('delete from inventory'); await run('delete from stock_log'); await run("delete from files where type like 'image/%'"); return { ok: true, n }; }, 1);
@@ -432,7 +443,7 @@ export default {
       const out = await hit.fn({ req, url, params, body, admin, ip, ctx }); return out instanceof Response ? out : J(out, 200, cors);
     } catch (e) {
       const code = e instanceof HE ? e.c : 500; if (code === 500) console.error(e);
-      return J({ error: code === 500 ? 'Something went wrong on the server.' : e.message, ...(code === 500 && p === '/api/auth/state' ? { detail: String(e && e.message).slice(0, 300), version: 'check-1' } : {}) }, code, cors);
+      return J({ error: code === 500 ? 'Something went wrong on the server.' : e.message }, code, cors);
     }
   }
 };
